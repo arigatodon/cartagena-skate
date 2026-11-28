@@ -80,6 +80,37 @@ Contra simulación, con un piloto humano decente:
 | Piloto humano decente | 123 s |
 | Rival tranquilo | 136 s |
 
+### Récords, fantasma y reto del día
+
+Todo se guarda en el navegador (`localStorage`, claves `cs.*.v1`). Si el
+almacenamiento falla —incógnito, lleno, bloqueado— el juego anda igual, sólo
+que sin memoria entre sesiones.
+
+- **Récords** por personaje y globales: mejor tiempo, puntaje, combo y puesto.
+  Al terminar sale «¡NUEVO RÉCORD!» y la diferencia contra tu mejor marca.
+- **Fantasma**: tu mejor bajada de cada trazado se graba (10 muestras por
+  segundo, cuantizadas, ~24 KB) y en la siguiente baja contigo, translúcido. El
+  HUD muestra cuánto le vas ganando (`−1.2 s`) o perdiendo en el mismo metro.
+  Se apaga con la casilla del menú.
+- **Reto del día**: rampas, turbos y obstáculos sorteados con una semilla que
+  sale de la fecha local (AAAAMMDD). Todos bajan el mismo trazado ese día; tiene
+  récord y fantasma propios, y un botón para copiar el resultado y compartirlo.
+  Las barandas son las de siempre, y la bajada normal no cambia en nada.
+- **Medallas**: bronce, plata y oro por tiempo (2:20, 2:05 y 1:55) y tres
+  objetivos por bajada: sin caídas, combo x4 y todos los turbos. Son seis por
+  personaje, 36 en total, y se cuentan en el menú y en cada ficha.
+
+Los umbrales salen de simular carreras con el bot manejando al jugador en tuck:
+una bajada limpia que casi no frena hace 1:48–1:54; limpia pero frenando más,
+1:56–2:16; con una caída, 2:01–2:18. El combo es x4 y no x8: el x8 pide catorce
+maniobras sin tocar el suelo y, simulando flips en cada rampa, lo máximo que se
+cobró fue x4.
+
+El jugador lleva su propio enfriamiento de turbos y rampas: antes un rival que
+pasaba por la flecha un segundo antes te dejaba sin turbo, y «todos los
+turbos» habría dependido de los bots. Entre rivales sigue como antes, así que
+sus tiempos no cambian.
+
 ### Personajes
 
 Se elige en el menú y se recuerda entre sesiones. Los dos rivales se sortean
@@ -219,6 +250,9 @@ js/
   player.js           Física del skater y resolución de maniobras
   tricks.js           Catálogo de trucos, combos y puntaje
   audio.js            Sonido sintetizado con WebAudio
+  particulas.js       Chispas del grind y polvo de los aterrizajes
+  progreso.js         Récords, medallas, opciones y reto del día
+  fantasma.js         Grabación y reproducción de tu mejor bajada
   game.js             Bucle principal, entrada, estados y HUD
 ```
 
@@ -229,7 +263,7 @@ Rendimiento medido: 2,8 ms por frame, 225 draw calls, 57k triángulos.
 
 Desde la consola del navegador, `window.CS` expone
 `{ view, player, track, bots, corredores }` para inspeccionar la escena, la
-física y la carrera.
+física y la carrera, más `trazado`, `fantasma` y `grabadora`.
 
 ## Créditos de datos
 

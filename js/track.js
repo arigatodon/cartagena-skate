@@ -203,6 +203,10 @@ export function buildTrack() {
 
   const total = (pts.length - 1) * SEG_LENGTH;
   decorate(segments, total);
+  // Copia de seguridad del trazado de siempre: el reto del día reemplaza las
+  // listas de props y al volver se restauran ESTOS mismos objetos, así que la
+  // bajada normal queda idéntica byte a byte.
+  for (const s of segments) s.propsNormal = s.props;
 
   /*
    * Muestrea el eje a `dist` metros de la salida.
@@ -250,7 +254,30 @@ export function buildTrack() {
     return { x: p.x + drift[best].dx, z: p.z + drift[best].dz };
   }
 
-  return {
+  /*
+   * Cambia de trazado. `semilla` null es la bajada de siempre; un número arma
+   * rampas, turbos y obstáculos nuevos con esa semilla (el reto del día). Las
+   * barandas no se tocan: son las rejas y soleras reales de la calle.
+   *
+   * Devuelve true si algo cambió, para que el renderizador sepa si tiene que
+   * rehacer las mallas.
+   */
+  let semillaActual = null;
+  function usarTrazado(semilla = null) {
+    if (semilla === semillaActual) return false;
+    semillaActual = semilla;
+    if (semilla === null) {
+      for (const s of segments) s.props = s.propsNormal;
+    } else {
+      for (const s of segments) s.props = s.propsNormal.filter(p => p.type === 'rail');
+      decorarReto(segments, total, semilla);
+    }
+    pista.firma = firmar(segments);
+    pista.semilla = semilla;
+    return true;
+  }
+
+  const pista = {
     segments,
     segLength: SEG_LENGTH,
     roadHalf: ROAD_HALF,
@@ -261,6 +288,18 @@ export function buildTrack() {
     landmarks: LANDMARKS,
     bandejon: BANDEJON,
     sample,
+    usarTrazado,
+    semilla: null,
+    // Huella del trazado (rampas, turbos y obstáculos). El fantasma la guarda
+    // para no reproducirse sobre un trazado distinto del que se grabó.
+    firma: firmar(segments),
+    // Cuántos turbos hay en el trazado actual. Se cuenta en vez de escribirlo a
+    // mano: el resultado decía "/ 15" con 16 turbos en la pista.
+    get totalTurbos() {
+      let n = 0;
+      for (const s of segments) for (const p of s.props) if (p.type === 'boost') n++;
+      return n;
+    },
     // Geografía real, ya en metros locales y alineada con el eje dibujado.
     geo: {
       coast:       polyToLocal(COAST).map(warp),
@@ -269,6 +308,7 @@ export function buildTrack() {
       plaza:       polyToLocal(PLAZA).map(warp),
     },
   };
+  return pista;
 }
 
 /* ------------------------------------------------------------------ */
@@ -339,6 +379,18 @@ function decorate(segments, total) {
   ];
   for (const [m, x] of boosts) add(at(m), { type: 'boost', x });
 
+  poblarObstaculos(segments, total, rand);
+}
+
+/*
+ * Obstáculos. Los usan los dos trazados con el MISMO algoritmo; sólo cambia la
+ * semilla. El normal llama con el mismo generador que antes y en el mismo
+ * orden, así que sale exactamente la misma pista de siempre.
+ */
+function poblarObstaculos(segments, total, rand) {
+  const at = m => Math.min(segments.length - 1, Math.round(m / SEG_LENGTH));
+  const add = (i, prop) => { if (segments[i]) segments[i].props.push(prop); };
+
   // --- Obstáculos ------------------------------------------------------
   // El centro (plaza y municipalidad) es la zona con más tráfico y gente,
   // igual que en la realidad; la costanera final va despejada.
@@ -355,6 +407,75 @@ function decorate(segments, total) {
     if (segments[i].bandejon && Math.abs(x) < 0.32) x = x < 0 ? -0.55 : 0.55;
     add(i, { type: 'obstacle', kind, x });
   }
+}
+
+/*
+ * Trazado del reto del día. Misma cantidad de rampas (12) y turbos (16) que el
+ * normal y repartidos parejo a lo largo de la bajada, para que los tiempos —y
+ * por lo tanto las medallas— sigan siendo comparables. Lo que cambia es dónde
+ * caen, a qué lado y cuánto levantan las rampas.
+ */
+const RETO_RAMPAS = 12;
+const RETO_TURBOS = 16;
+const RETO_SEPARACION = 18;   // metros mínimos entre rampas y turbos
+
+function decorarReto(segments, total, semilla) {
+  const rand = mulberry32(semilla);
+  const at = m => Math.min(segments.length - 1, Math.round(m / SEG_LENGTH));
+  const add = (i, prop) => { if (segments[i]) segments[i].props.push(prop); };
+  const enBandejon = m => m >= BANDEJON.from && m <= BANDEJON.to;
+  // En el bandejón el centro es la platabanda: nada puede quedar encima.
+  const carril = m => {
+    const op = enBandejon(m) ? [-0.5, -0.45, 0.45, 0.5] : [-0.5, -0.4, 0, 0.4, 0.5];
+    return op[Math.floor(rand() * op.length)];
+  };
+
+  const ocupados = [];
+  // Reparte `n` puntos entre `ini` y `fin`, uno por tramo, con un sorteo dentro
+  // de cada tramo. Reintenta un par de veces si cae pegado a otro elemento.
+  const repartir = (n, ini, fin) => {
+    const tramo = (fin - ini) / n;
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      let m = 0;
+      for (let intento = 0; intento < 10; intento++) {
+        m = ini + tramo * (k + 0.1 + rand() * 0.8);
+        if (ocupados.every(o => Math.abs(o - m) >= RETO_SEPARACION)) break;
+      }
+      ocupados.push(m);
+      out.push(Math.round(m));
+    }
+    return out;
+  };
+
+  // Rampas: la potencia crece hacia el zigzag, igual que en el trazado normal
+  // (1,0 arriba, 1,8 en lo más empinado), con un poco de sorteo encima.
+  for (const m of repartir(RETO_RAMPAS, 280, total - 130)) {
+    const power = Math.min(1.9, Math.max(0.9, 1.0 + 0.8 * (m / total) + (rand() - 0.5) * 0.3));
+    add(at(m), { type: 'kicker', x: carril(m), power: Math.round(power * 10) / 10 });
+  }
+  for (const m of repartir(RETO_TURBOS, 110, total - 90)) {
+    add(at(m), { type: 'boost', x: carril(m) });
+  }
+  poblarObstaculos(segments, total, rand);
+}
+
+/*
+ * Huella corta del trazado (FNV-1a sobre rampas, turbos y obstáculos). Sirve
+ * para saber si un fantasma guardado se grabó sobre ESTA pista.
+ */
+function firmar(segments) {
+  let h = 0x811c9dc5;
+  const mezclar = str => {
+    for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193);
+  };
+  for (const s of segments) {
+    for (const p of s.props) {
+      if (p.type === 'rail') continue;
+      mezclar(`${s.index}${p.type[0]}${p.kind || ''}${p.x}${p.power || ''};`);
+    }
+  }
+  return (h >>> 0).toString(36);
 }
 
 export { SEG_LENGTH, ROAD_HALF, SECTIONS, LANDMARKS, BANDEJON };

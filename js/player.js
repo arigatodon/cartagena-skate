@@ -75,6 +75,15 @@ export class Player {
     this.events = [];
     // Multiplicadores del personaje elegido. Neutros hasta que se elija uno.
     this.stats = { velocidad: 1, giro: 1, salto: 1 };
+    /*
+     * Enfriamiento de turbos y rampas. La marca `usedAt` va en el prop, que es
+     * compartido: si un rival pasaba por un turbo justo antes que tú, a ti no
+     * te daba nada, y el objetivo "todos los turbos" quedaba en manos de los
+     * bots. Con esto en true el corredor mira sólo SUS propios usos. Sigue
+     * marcando el prop, así que entre rivales todo queda como antes y el
+     * equilibrio de la carrera no cambia.
+     */
+    this.enfriamientoPropio = false;
     this.reset();
   }
 
@@ -134,6 +143,16 @@ export class Player {
     for (const s of this.track.segments) {
       for (const p of s.props) delete p.usedAt;
     }
+
+    // Turbos y rampas que tomó ESTE corredor, con el instante en que los tomó.
+    this.usados = new Map();
+  }
+
+  // Turbos distintos tomados en la bajada (no cuenta dos veces el mismo).
+  get turbosTomados() {
+    let n = 0;
+    for (const p of this.usados.keys()) if (p.type === 'boost') n++;
+    return n;
   }
 
   get speedRatio() { return clamp(this.speed / MAX_SPEED, 0, 1); }
@@ -401,9 +420,12 @@ export class Player {
       this.cashCombo();
     }
 
+    // Limpio: un giro de 360° o más clavado casi derecho. Lo usa el juego para
+    // la cámara lenta; no cambia el puntaje.
+    const limpio = Math.abs(this.spin) >= 330 && spinError < 15;
     this.spin = 0;
     this.spinRate = 0;
-    this.emit('land', { hard: this.airTime > 0.9 });
+    this.emit('land', { hard: this.airTime > 0.9, limpio });
   }
 
   /* ---------------------------------------------------------------- */
@@ -486,8 +508,10 @@ export class Player {
           case 'boost': {
             if (this.airborne) break;
             if (gap(prop.x) > BOOST_HALF + SKATER_HALF) break;
-            if (prop.usedAt !== undefined && this.time - prop.usedAt < 1.5) break;
+            const usado = this.enfriamientoPropio ? this.usados.get(prop) : prop.usedAt;
+            if (usado !== undefined && this.time - usado < 1.5) break;
             prop.usedAt = this.time;
+            this.usados.set(prop, this.time);
             this.speed = Math.min(MAX_SPEED, this.speed + BOOST_GAIN);
             this.boostsHit++;
             this.combo.add('Turbo', 60);
@@ -497,8 +521,10 @@ export class Player {
           case 'kicker': {
             if (this.airborne) break;
             if (gap(prop.x) > KICKER_HALF + SKATER_HALF) break;
-            if (prop.usedAt !== undefined && this.time - prop.usedAt < 1.0) break;
+            const usado = this.enfriamientoPropio ? this.usados.get(prop) : prop.usedAt;
+            if (usado !== undefined && this.time - usado < 1.0) break;
             prop.usedAt = this.time;
+            this.usados.set(prop, this.time);
             this.launch(3.2 * prop.power * (0.55 + this.speedRatio * 0.9) * this.stats.salto, 'Rampa');
             this.emit('kicker', { power: prop.power });
             break;

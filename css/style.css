@@ -463,3 +463,155 @@ body.tactil #minimap { top: 210px; }
   body.tactil #tabla { display: none; }
   body.tactil .panel.carrera { padding: 5px 10px; min-width: 0; }
 }
+
+/* ------------------------------------------- Récords, medallas y reto */
+
+/* Medalla hecha con CSS: los emoji de medalla no están en todas las fuentes. */
+.med {
+  display: inline-block; width: 0.95em; height: 0.95em; border-radius: 50%;
+  vertical-align: -0.12em; flex: 0 0 auto;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.med.bronce { background: radial-gradient(circle at 35% 30%, #f2b27a, #b0652c 70%); }
+.med.plata  { background: radial-gradient(circle at 35% 30%, #ffffff, #9aa6b1 70%); }
+.med.oro    { background: radial-gradient(circle at 35% 30%, #fff1b8, #e0a92a 70%); }
+.med.vacia  { background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28); }
+
+/* Menú: resumen de progreso y los dos modos de juego */
+.progreso {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 6px 18px; margin: -6px 0 16px; font-size: 0.84rem;
+}
+.med-total { display: inline-flex; align-items: center; gap: 6px; }
+.med-total b { color: var(--oro); font-size: 1.05rem; }
+.mejor-tiempo { opacity: 0.7; }
+
+.arranque { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.arranque button { margin-top: 18px; }
+button.reto { background: var(--oro); }
+button.reto small { font-size: 0.72em; opacity: 0.7; margin-left: 4px; letter-spacing: 0; }
+.reto-info { font-size: 0.76rem; opacity: 0.7; margin-top: 8px; line-height: 1.45; }
+.reto-info .med { margin-right: 2px; }
+.opciones { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; }
+
+/* Ficha de personaje: medallas y mejor tiempo con ese personaje */
+.char-med {
+  display: flex; align-items: center; gap: 4px; margin-top: 3px;
+  font-size: 0.66rem; opacity: 0.9; white-space: nowrap;
+}
+.char-med b { color: var(--oro); }
+.char-rec { opacity: 0.7; }
+
+/* HUD: diferencia contra el fantasma */
+.meta .dif { font-weight: 800; margin-left: 6px; }
+.dif.mejor, .comparar b.mejor { color: var(--pacifico); }
+.dif.peor,  .comparar b.peor  { color: var(--sangre); }
+
+/* Resultados */
+.record {
+  margin: -6px auto 10px; padding: 6px 14px; width: fit-content;
+  border-radius: 8px; background: var(--oro); color: #1d1606;
+  font-weight: 900; letter-spacing: 0.06em; font-size: 1.05rem;
+  animation: latido 0.9s ease-in-out infinite alternate;
+}
+.record small {
+  display: block; font-size: 0.64rem; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75;
+}
+@keyframes latido {
+  from { transform: scale(1);    box-shadow: 0 0 0 rgba(255, 209, 102, 0); }
+  to   { transform: scale(1.05); box-shadow: 0 0 22px rgba(255, 209, 102, 0.55); }
+}
+
+.rec {
+  font-style: normal; font-size: 0.56rem; font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 1px 4px; border-radius: 4px; vertical-align: 0.2em;
+}
+.rec.global { background: var(--oro); color: #1d1606; }
+.rec.char   { background: rgba(47, 185, 160, 0.3); color: var(--cal); }
+
+.comparar { font-size: 0.8rem; opacity: 0.85; line-height: 1.5; margin: 10px 0 4px; }
+.comparar:empty { display: none; }
+
+.medallas { display: flex; justify-content: center; gap: 14px; margin: 12px 0 6px; }
+.medalla {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  opacity: 0.32; font-size: 0.72rem;
+}
+.medalla .med { width: 26px; height: 26px; }
+.medalla small { font-size: 0.64rem; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.medalla.ganada { opacity: 1; }
+.medalla.nueva .med { animation: brillo 1s ease-in-out infinite alternate; }
+@keyframes brillo {
+  from { box-shadow: 0 0 0 rgba(255, 209, 102, 0); }
+  to   { box-shadow: 0 0 16px 3px rgba(255, 209, 102, 0.8); }
+}
+
+.objetivos {
+  list-style: none; display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 4px 14px; font-size: 0.76rem; margin-bottom: 4px;
+}
+.objetivos li { opacity: 0.45; }
+.objetivos li.ok { opacity: 1; }
+.objetivos li i { font-style: normal; font-weight: 800; margin-right: 4px; color: var(--sangre); }
+.objetivos li.ok i { color: var(--pacifico); }
+.objetivos li em { font-style: normal; font-weight: 800; color: var(--oro); font-size: 0.66rem; }
+
+.botones { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.botones button { padding: 12px 24px; }
+.botones button, #pause button.ghost { margin-left: 0; }
+#pause .card button { margin-left: 4px; margin-right: 4px; }
+
+/*
+ * Celular apaisado (~360 px de alto): el resultado tiene que caber casi sin
+ * scroll, con el botón "Otra vez" a la vista. La grilla pasa a tres columnas y
+ * las medallas a una sola línea.
+ */
+@media (max-height: 460px) {
+  .progreso { margin: 0 0 8px; font-size: 0.76rem; }
+  .arranque { gap: 8px; }
+  .arranque button { margin-top: 8px; }
+  .reto-info { display: none; }
+  .char-med { margin-top: 1px; }
+  #results .card.small { width: min(620px, 100%); padding: 10px 16px 10px; }
+  #results h2 { font-size: 1.05rem; margin-bottom: 4px; }
+  .record { font-size: 0.85rem; padding: 3px 10px; margin: 0 auto 4px; }
+  .record small { display: inline; margin-left: 6px; }
+  .rpuesto { font-size: 1.4rem; margin: 0 0 6px; }
+  .result-grid { grid-template-columns: 1fr 1fr 1fr; gap: 3px 14px; }
+  .result-grid b { font-size: 0.95rem; }
+  .comparar { margin: 4px 0 0; font-size: 0.72rem; line-height: 1.35; }
+  .medallas { margin: 4px 0 2px; gap: 12px; }
+  .medalla { flex-direction: row; gap: 4px; }
+  .medalla .med { width: 16px; height: 16px; }
+  .objetivos { font-size: 0.7rem; }
+  #rank { margin-top: 2px; font-size: 0.9rem; }
+  .botones button { margin-top: 6px; padding: 8px 20px; }
+}
+
+/*
+ * La ficha de personaje es un <button> y heredaba de `button` el texto oscuro
+ * y en mayúsculas del botón "Bajar": nombre y descripción quedaban casi
+ * invisibles sobre el fondo oscuro, y ahora ahí va también el contador de
+ * medallas.
+ */
+.char {
+  margin-top: 0; color: var(--cal); font: inherit;
+  text-transform: none; letter-spacing: normal;
+}
+
+/*
+ * Centrado que no corta: con align-items:center, una tarjeta más alta que la
+ * pantalla se sale por ARRIBA y esa parte no se puede alcanzar con scroll. Con
+ * margen automático se centra cuando cabe y se pega arriba cuando no.
+ */
+.screen { align-items: flex-start; justify-content: flex-start; }
+.screen > .card { margin: auto; }
+
+/*
+ * Con controles táctiles, la fila de distancia/altura/tiempo va centrada: si
+ * se reparte a lo ancho, el tiempo (y la diferencia con el fantasma, pegada a
+ * él) queda justo debajo del botón GIRO y no se ve.
+ */
+body.tactil .meta { justify-content: center; gap: 18px; }

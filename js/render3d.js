@@ -22,6 +22,7 @@ import * as THREE from '../vendor/three.module.js';
 import { ROAD_HALF } from './track.js';
 import * as TX from './textures.js';
 import { buildCharacter, poseCharacter, getChar } from './characters.js';
+import { Particulas } from './particulas.js';
 
 const CAM_BACK  = 5.4;
 const CAM_UP    = 2.15;
@@ -56,6 +57,9 @@ function mulberry32(a) {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+// Opacidad del fantasma de tu mejor bajada (ver volverFantasma).
+const OPACIDAD_FANTASMA = 0.42;
 
 /* ------------------------------------------------------------------ */
 
@@ -102,11 +106,10 @@ export class Renderer3D {
     this.buildTown();
     this.buildPoles();
     this.buildRails();
-    this.buildKickers();
-    this.buildBoosts();
-    this.buildObstacles();
+    this.reconstruirProps();
     this.buildLandmarks();
     this.buildFinish();
+    this.particulas = new Particulas(this.scene);
 
     this.racers = [];
     this.setRacers([{ charId: 'rucio' }]);
@@ -1059,7 +1062,9 @@ export class Renderer3D {
   collect(type) {
     const out = [];
     for (const seg of this.track.segments)
-      for (const p of seg.props) if (p.type === type) out.push({ ...p, dist: seg.dist });
+      // `orig` apunta al prop de la pista: ahí la física marca `usedAt`, la
+      // copia nunca se entera.
+      for (const p of seg.props) if (p.type === type) out.push({ ...p, dist: seg.dist, orig: p });
     return out;
   }
 
@@ -1077,8 +1082,31 @@ export class Renderer3D {
       mesh.setMatrixAt(i, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    this.scene.add(mesh);
+    this.grupoProps.add(mesh);
     return mesh;
+  }
+
+  /*
+   * Rampas, turbos y obstáculos van en un grupo propio porque son lo único que
+   * cambia entre trazados: el reto del día los rehace sin tocar el resto de la
+   * escena (terreno, pueblo, barandas), que es lo caro de construir.
+   */
+  reconstruirProps() {
+    if (this.grupoProps) {
+      this.scene.remove(this.grupoProps);
+      const mats = new Set();
+      this.grupoProps.traverse(o => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.isInstancedMesh) o.dispose();
+        if (o.material) mats.add(o.material);
+      });
+      for (const m of mats) m.dispose();
+    }
+    this.grupoProps = new THREE.Group();
+    this.scene.add(this.grupoProps);
+    this.buildKickers();
+    this.buildBoosts();
+    this.buildObstacles();
   }
 
   buildKickers() {
@@ -1103,12 +1131,14 @@ export class Renderer3D {
       mesh.setMatrixAt(i, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    this.scene.add(mesh);
+    this.grupoProps.add(mesh);
   }
 
   buildBoosts() {
     const props = this.collect('boost');
-    this.boostTex = TX.turbo();
+    // La textura animada se crea una sola vez: el reto del día rehace las
+    // mallas pero el galón es el mismo.
+    this.boostTex = this.boostTex || TX.turbo();
     const mat = new THREE.MeshBasicMaterial({
       map: this.boostTex, transparent: true, opacity: 0.9,
       depthWrite: false, side: THREE.DoubleSide });
@@ -1122,7 +1152,7 @@ export class Renderer3D {
       mesh.rotation.set(-Math.PI / 2, s.heading + Math.PI, 0, 'YXZ');
       mesh.renderOrder = 3;
       mesh.userData.prop = pr;
-      this.scene.add(mesh);
+      this.grupoProps.add(mesh);
       this.boostMeshes.push(mesh);
     }
   }
@@ -1167,7 +1197,7 @@ export class Renderer3D {
     for (const im of meshes) {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      this.scene.add(im);
+      this.grupoProps.add(im);
     }
   }
 
@@ -1481,14 +1511,16 @@ export class Renderer3D {
   /* ---------------------------------------------------------------- */
 
   /*
-   * Arma los corredores. `defs` es [{ charId }], y el índice 0 es siempre el
-   * jugador: la cámara lo sigue a él.
+   * Arma los corredores. `defs` es [{ charId, fantasma? }], y el índice 0 es
+   * siempre el jugador: la cámara lo sigue a él. Un def con `fantasma` sale
+   * translúcido y sin sombra: es tu mejor bajada grabada.
    */
   setRacers(defs) {
     for (const r of this.racers || []) {
       this.scene.remove(r.root, r.shadow);
       r.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
       r.shadow.geometry.dispose();
+      for (const m of r.matsFantasma || []) m.dispose();
     }
     this.racers = defs.map(def => {
       const root = new THREE.Group();
@@ -1505,9 +1537,40 @@ export class Renderer3D {
       shadow.renderOrder = 4;
       this.scene.add(shadow);
 
-      return { root, spin, roll, rig, shadow, charId: def.charId, alturaGrind: 0 };
+      const r = { root, spin, roll, rig, shadow, charId: def.charId, alturaGrind: 0 };
+      if (def.fantasma) this.volverFantasma(r);
+      return r;
     });
     this.charId = defs[0]?.charId;
+  }
+
+  /*
+   * Convierte un corredor en fantasma: cada material se clona translúcido y
+   * teñido de celeste. Sin escritura de profundidad, para que no tape la pista
+   * ni al jugador cuando se le cruza por delante.
+   */
+  volverFantasma(r) {
+    const clones = new Map();
+    const tinte = new THREE.Color(0xa8ecff);
+    r.rig.root.traverse(o => {
+      if (!o.isMesh) return;
+      let m = clones.get(o.material);
+      if (!m) {
+        m = o.material.clone();
+        m.color.lerp(tinte, 0.55);
+        if (m.emissive) m.emissive.setHex(0x1c4a5c);
+        m.transparent = true;
+        m.opacity = OPACIDAD_FANTASMA;
+        m.depthWrite = false;
+        clones.set(o.material, m);
+      }
+      o.material = m;
+      o.renderOrder = 5;
+    });
+    for (const original of clones.keys()) original.dispose();
+    r.matsFantasma = [...clones.values()];
+    r.fantasma = true;
+    r.shadow.visible = false;
   }
 
   /*
@@ -1542,6 +1605,25 @@ export class Renderer3D {
     return s;
   }
 
+  /*
+   * El fantasma se desvanece al acercarse a la cámara: si va pegado al jugador
+   * o justo detrás, un cuerpo translúcido delante del lente sólo estorba.
+   */
+  atenuarFantasma(r) {
+    const d = r.root.position.distanceTo(this.camera.position);
+    const k = clamp((d - 2.5) / 5, 0.12, 1);
+    const op = OPACIDAD_FANTASMA * k;
+    if (Math.abs(op - (r.opacidad ?? -1)) < 0.01) return;
+    r.opacidad = op;
+    for (const m of r.matsFantasma) m.opacity = op;
+  }
+
+  // Nube de polvo bajo el jugador, al aterrizar o al irse al suelo.
+  polvo(fuerza = 0.5) {
+    const yo = this.racers[0];
+    if (yo) this.particulas.polvoEn(yo.root.position, fuerza);
+  }
+
   /* ---------------------------------------------------------------- */
 
   reset() {
@@ -1569,9 +1651,24 @@ export class Renderer3D {
     const t = this.track;
     const state = estados[0];
 
+    let muestra0 = null;
     for (let i = 0; i < this.racers.length; i++) {
-      if (estados[i]) this.poseRacer(this.racers[i], estados[i], dt);
+      const r = this.racers[i];
+      // Un corredor sin estado (el fantasma cuando está apagado) no se dibuja.
+      r.root.visible = !!estados[i];
+      if (!estados[i]) { r.shadow.visible = false; continue; }
+      const s = this.poseRacer(r, estados[i], dt);
+      if (i === 0) muestra0 = s;
+      if (r.fantasma) this.atenuarFantasma(r);
+      else r.shadow.visible = true;
     }
+
+    // Chispas del grind y polvo: sólo las del jugador, que es lo que se mira.
+    const yo = this.racers[0];
+    if (yo && muestra0 && state.grinding) {
+      this.particulas.chispasEn(yo.root.position, muestra0, state.speedRatio || 0, dt);
+    }
+    this.particulas.update(dt);
 
     const d = clamp(state.position, 0, t.total - 0.5);
     const lat = state.playerX * ROAD_HALF;
@@ -1621,8 +1718,8 @@ export class Renderer3D {
     this.espumaTex.offset.x = (this.time * 0.05) % 1;
     this.espuma.material.opacity = 0.7 + Math.sin(this.time * 1.3) * 0.15;
     for (const mesh of this.boostMeshes) {
-      const pr = mesh.userData.prop;
-      mesh.visible = !(pr.usedAt !== undefined && state.gameTime - pr.usedAt < 1.2);
+      const usado = mesh.userData.prop.orig.usedAt;
+      mesh.visible = !(usado !== undefined && state.gameTime - usado < 1.2);
     }
 
     this.renderer.render(this.scene, this.camera);
