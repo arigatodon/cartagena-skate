@@ -47,7 +47,7 @@ function grain(g, w, h, base, spread, alpha) {
 
 // Asfalto de 16 x 16 m con eje segmentado y líneas de borde.
 export const asfalto = () => tex('asfalto', 512, 512, (g, S) => {
-  g.fillStyle = '#5e5e64'; g.fillRect(0, 0, S, S);
+  g.fillStyle = '#6d6a70'; g.fillRect(0, 0, S, S);
   grain(g, S, S, 74, 34, 0.26);
   for (let i = 0; i < 8; i++) {
     g.fillStyle = `rgba(52,52,58,${0.05 + Math.random() * 0.05})`;
@@ -147,15 +147,36 @@ export const espuma = () => tex('espuma', 256, 64, (g, W, H) => {
 /* ------------------------------------------------------------------ */
 
 /*
+ * Mapa de luz de una fachada: negro, con algunas ventanas prendidas. Es
+ * atardecer y ya hay gente en casa; son también lo que alimenta el resplandor.
+ * Hay que pedir primero la fachada, que es la que anota dónde van las ventanas.
+ */
+const encendidas = new Map();
+export const luzDe = (clave, seed) => tex(`luz-${clave}`, 256, 256, (g, S) => {
+  const rnd = mulberry(seed * 31 + 5);
+  g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+  for (const [x, y, w, h] of encendidas.get(clave) || []) {
+    if (rnd() < 0.5) continue;
+    const grd = g.createLinearGradient(0, y, 0, y + h);
+    grd.addColorStop(0, '#ffd98a'); grd.addColorStop(1, '#e8842f');
+    g.fillStyle = grd; g.fillRect(x, y, w, h);
+    g.fillStyle = '#1a0d04'; g.fillRect(x + w / 2 - 2, y, 4, h);
+  }
+});
+
+/*
  * Fachada de casa costera chilena: muro estucado, zócalo, puerta y ventanas.
  * `seed` decide colores y disposición, así que la misma llamada da siempre la
  * misma casa y el pueblo no cambia entre partidas.
  */
 export const fachada = (seed) => tex(`fachada${seed}`, 256, 256, (g, S) => {
   const rnd = mulberry(seed);
-  const PARED = ['#dbcfba', '#c9b7a0', '#e2d6c2', '#b7c9c4', '#d7b9a7',
-                 '#c3ccd7', '#e5dbc4', '#a9b6a3', '#d9c3c3', '#e0c98f',
-                 '#bcd0d6', '#cf9f86'];
+  // Colores de puerto: el sol de frente deja las fachadas a contraluz, y con
+  // tonos crema todas terminaban del mismo gris.
+  const PARED = ['#e8c07a', '#d9735a', '#f0dcb4', '#6fb0a6', '#e39a72',
+                 '#7fa6cf', '#f2e3c0', '#8fb87a', '#d98f9b', '#efb94f',
+                 '#5f9fb8', '#c96f4a'];
+  const luces = [];
   const base = PARED[(rnd() * PARED.length) | 0];
   g.fillStyle = base; g.fillRect(0, 0, S, S);
   grain(g, S, S, 200, 40, 0.10);
@@ -180,6 +201,7 @@ export const fachada = (seed) => tex(`fachada${seed}`, 256, 256, (g, S) => {
       const x = 26 + k * 78;
       g.fillStyle = marco; g.fillRect(x - 4, y - 4, 56, 52);
       g.fillStyle = '#39505e'; g.fillRect(x, y, 48, 44);
+      luces.push([x, y, 48, 44]);
       g.fillStyle = 'rgba(255,255,255,0.20)';
       g.beginPath(); g.moveTo(x, y + 44); g.lineTo(x + 48, y); g.lineTo(x + 48, y + 14); g.lineTo(x + 16, y + 44);
       g.closePath(); g.fill();
@@ -191,6 +213,7 @@ export const fachada = (seed) => tex(`fachada${seed}`, 256, 256, (g, S) => {
   g.fillStyle = rnd() < 0.5 ? '#7d4a2c' : '#3d5a6c';
   g.fillRect(px, S - 96, 46, 62);
   g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(px + 38, S - 68, 5, 5);
+  encendidas.set(`fachada${seed}`, luces);
 });
 
 // Local comercial con toldo y letrero: para el centro y la plaza.
@@ -213,6 +236,7 @@ export const local = (seed) => tex(`local${seed}`, 256, 256, (g, S) => {
   }
   // Vitrina
   g.fillStyle = '#2f4753'; g.fillRect(16, 110, S - 32, 110);
+  encendidas.set(`local${seed}`, [[16, 112, 70, 106], [92, 112, 70, 106], [168, 112, 70, 106]]);
   g.fillStyle = 'rgba(255,255,255,0.16)';
   g.beginPath(); g.moveTo(16, 220); g.lineTo(S - 32, 110); g.lineTo(S - 32, 150); g.lineTo(80, 220);
   g.closePath(); g.fill();

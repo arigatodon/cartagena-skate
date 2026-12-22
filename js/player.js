@@ -54,6 +54,25 @@ const CHARGE_TIME  = 0.45;
 const BAIL_TIME    = 1.5;
 const BOOST_GAIN   = 6.0;
 
+/*
+ * Flow: la barra que se llena jugando con estilo (combos, rozadas, rebufo) y se
+ * quema con una tecla para salir disparado. Convierte los puntos en velocidad:
+ * antes hacer trucos y ganar la carrera eran dos juegos distintos.
+ */
+const FLOW_MAX     = 100;
+const FLOW_MIN     = 35;     // lo mínimo para poder encenderlo
+const FLOW_GASTO   = 40;     // por segundo: barra llena = 2,5 s
+const FLOW_ACC     = 5;
+const FLOW_TOPE    = 31;     // m/s, ~112 km/h
+const FLOW_PUNTOS  = 1.5;    // los combos valen más mientras dura
+
+// Rozada: pasar a menos de esto (m, de borde a borde) de un obstáculo.
+const ROZE_DIST    = 1.1;
+const ROZE_VEL     = 9;
+// Rebufo: a la espalda de un rival el aire frena la mitad.
+const REBUFO_ROCE  = 0.5;
+const REBUFO_ACC   = 1.2;
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /*
@@ -136,6 +155,11 @@ export class Player {
     this.finished = false;
 
     this.lastSegIndex = 0;
+    this.flow = 0;
+    this.flowActivo = false;
+    this.rebufo = 0;        // 0..1, lo fija el juego según los rivales
+    this.rozadas = 0;
+
     this.combo.reset();
     this.events.length = 0;
 
@@ -164,6 +188,13 @@ export class Player {
     return segs[i];
   }
 
+  sumarFlow(n) {
+    if (this.flowActivo) return;          // mientras se quema no se rellena
+    const antes = this.flow;
+    this.flow = Math.min(FLOW_MAX, this.flow + n);
+    if (antes < FLOW_MIN && this.flow >= FLOW_MIN) this.emit('flowListo', {});
+  }
+
   emit(type, data) { this.events.push({ type, ...data }); }
 
   /* ---------------------------------------------------------------- */
@@ -184,6 +215,15 @@ export class Player {
       return;
     }
 
+    // ---- Flow ----------------------------------------------------------
+    if (this.flowActivo) {
+      this.flow = Math.max(0, this.flow - FLOW_GASTO * dt);
+      if (this.flow === 0) { this.flowActivo = false; this.emit('flowFin', {}); }
+    } else if (input.flow && this.flow >= FLOW_MIN) {
+      this.flowActivo = true;
+      this.emit('flowInicio', {});
+    }
+
     // ---- Longitudinal ------------------------------------------------
     const tuck = input.tuck && !this.airborne && !this.grinding;
     this.crouch += ((tuck ? 1 : this.charge > 0 ? 0.7 : 0) - this.crouch) * Math.min(1, dt * 10);
@@ -191,7 +231,10 @@ export class Player {
     let a = G * seg.grade * SLOPE_GAIN;
     a -= ROLL_FRICTION;
     // Un personaje más pesado arrastra menos: rueda más suelto en las rectas.
-    a -= (tuck ? DRAG_TUCK : DRAG_STAND) / this.stats.velocidad * this.speed * this.speed;
+    a -= (tuck ? DRAG_TUCK : DRAG_STAND) / this.stats.velocidad * this.speed * this.speed
+       * (1 - REBUFO_ROCE * this.rebufo);
+    a += REBUFO_ACC * this.rebufo;
+    if (this.flowActivo) a += FLOW_ACC;
 
     if (!this.airborne) {
       this.pushing = !!input.push && this.speed < PUSH_MAX;
@@ -205,7 +248,9 @@ export class Player {
       a = -0.0016 * this.speed * this.speed;   // en el aire sólo hay arrastre
     }
 
-    this.speed = clamp(this.speed + a * dt, 0, MAX_SPEED);
+    // Al apagarse el Flow la velocidad de más se va perdiendo, no se corta.
+    const tope = this.flowActivo ? FLOW_TOPE : Math.max(MAX_SPEED, this.speed - 5 * dt);
+    this.speed = clamp(this.speed + a * dt, 0, tope);
     this.position += this.speed * dt;
 
     // ---- Lateral -------------------------------------------------------
@@ -512,8 +557,9 @@ export class Player {
             if (usado !== undefined && this.time - usado < 1.5) break;
             prop.usedAt = this.time;
             this.usados.set(prop, this.time);
-            this.speed = Math.min(MAX_SPEED, this.speed + BOOST_GAIN);
+            this.speed = Math.max(this.speed, Math.min(MAX_SPEED, this.speed + BOOST_GAIN));
             this.boostsHit++;
+            this.sumarFlow(6);
             this.combo.add('Turbo', 60);
             this.emit('boost', {});
             break;
@@ -531,7 +577,18 @@ export class Player {
           }
           case 'obstacle': {
             if (!entering) break;
-            if (gap(prop.x) > (HALF_WIDTH[prop.kind] || 0.5) + SKATER_HALF) break;
+            const libre = gap(prop.x) - (HALF_WIDTH[prop.kind] || 0.5) - SKATER_HALF;
+            if (libre > 0) {
+              // Pasarle raspando a algo premia el riesgo. No entra al combo a
+              // propósito: subiría el multiplicador sin hacer ninguna maniobra.
+              if (libre < ROZE_DIST && prop.kind !== 'hoyo' && this.speed > ROZE_VEL && !this.airborne) {
+                this.rozadas++;
+                this.score += 75;
+                this.sumarFlow(12);
+                this.emit('rozada', { kind: prop.kind });
+              }
+              break;
+            }
             // Altura para librar el obstáculo saltando: el techo del auto va
             // a 1,3 m y el de la micro a 2,6 m; la micro no se salta.
             if (this.airborne && this.airY >
@@ -565,6 +622,8 @@ export class Player {
   cashCombo() {
     const r = this.combo.cash();
     if (r.points > 0) {
+      if (this.flowActivo) r.points = Math.round(r.points * FLOW_PUNTOS);
+      this.sumarFlow(Math.min(34, r.points / 34));
       this.score += r.points;
       this.bestCombo = Math.max(this.bestCombo, r.points);
       this.emit('combo', r);
@@ -593,6 +652,8 @@ export class Player {
     this.charge = 0;
     this.shake = 1;
     this.speed *= 0.35;
+    this.flow *= 0.5;
+    this.flowActivo = false;
     this.breakCombo(reason);
     this.emit('bail', { reason });
   }
@@ -634,4 +695,4 @@ export class Player {
   }
 }
 
-export { MAX_SPEED, CHARGE_TIME };
+export { MAX_SPEED, CHARGE_TIME, FLOW_MIN, FLOW_MAX };

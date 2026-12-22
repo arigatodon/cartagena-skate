@@ -68,6 +68,7 @@
 }
 </script>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/atardecer.css">
 </head>
 <body>
 
@@ -116,7 +117,16 @@
     <div id="toasts"></div>
 
     <div id="chargeBar" class="hidden"><i id="chargeFill"></i></div>
+
+    <div id="rebufo">Rebufo</div>
+    <div id="flowBox">
+      <span class="flow-nom">Flow</span>
+      <span class="flow-bar"><i id="flowFill"></i></span>
+      <kbd>F</kbd>
+    </div>
   </div>
+
+  <div id="cuenta" class="hidden" aria-live="assertive"></div>
 
   <!-- ------------------------------------------------------------- Menús -->
   <div id="menu" class="screen">
@@ -146,6 +156,13 @@
       <h3 class="sec-tit">Elige tu skater <small>· los otros dos te los sortea la calle</small></h3>
       <div class="chars" id="chars"></div>
 
+      <div class="arranque">
+        <button id="startBtn">Bajar</button>
+        <button id="retoBtn" class="reto">Reto del día <small id="retoFecha"></small></button>
+      </div>
+      <p id="retoInfo" class="reto-info"></p>
+      <details class="ayuda">
+        <summary>Controles y trucos</summary>
       <div class="controls">
         <div class="col">
           <h3>Manejo</h3>
@@ -163,6 +180,7 @@
             <li><kbd>Shift</kbd> + girar → <b>derrape</b></li>
             <li><kbd>Shift</kbd> junto a baranda → <b>grind</b></li>
             <li><kbd>Q</kbd><kbd>E</kbd> girar en el aire</li>
+            <li><kbd>F</kbd> quemar el <b>Flow</b></li>
           </ul>
         </div>
         <div class="col">
@@ -177,16 +195,14 @@
       </div>
 
       <p class="tip">Encadena maniobras sin tocar el suelo para subir el multiplicador.
-        Aterriza derecho o te vas de raja y pierdes el combo.</p>
-
-      <div class="arranque">
-        <button id="startBtn">Bajar</button>
-        <button id="retoBtn" class="reto">Reto del día <small id="retoFecha"></small></button>
-      </div>
-      <p id="retoInfo" class="reto-info"></p>
-      <p class="foot"><kbd>R</kbd> reiniciar · <kbd>P</kbd> pausa · <kbd>M</kbd> silencio</p>
+        Aterriza derecho o te vas de raja y pierdes el combo.
+        El <b>Flow</b> se llena con combos, pasando raspando a los obstáculos y yendo a la
+        espalda de un rival. Empuja justo antes del ¡BAJA! para la partida perfecta.</p>
+      </details>
+      <p class="foot"><kbd>Enter</kbd> bajar · <kbd>N</kbd> música · <kbd>R</kbd> reiniciar · <kbd>P</kbd> pausa · <kbd>M</kbd> silencio</p>
       <p class="foot opciones">
         <label class="chk"><input type="checkbox" id="forzarTactil"> Mostrar controles táctiles</label>
+        <label class="chk"><input type="checkbox" id="verMusica" checked> Música</label>
         <label class="chk"><input type="checkbox" id="verFantasma" checked> Fantasma de tu mejor bajada</label>
       </p>
     </div>
@@ -245,6 +261,7 @@
 
     <div class="tzone der">
       <div class="trow">
+        <button class="tbtn chico flowbtn" data-key="f">FLOW</button>
         <button class="tbtn chico" data-key="j">FLIP</button>
         <button class="tbtn chico" data-key="e">GIRO</button>
       </div>

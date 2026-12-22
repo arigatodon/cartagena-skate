@@ -35,6 +35,7 @@ export class Bot {
     this.charId = charId;
     this.reaccion = 0;      // temporizador de titubeo
     this.decision = 0;      // dirección elegida, se sostiene un rato
+    this.apurado = false;   // va detrás del jugador: gasta su Flow (lo fija el juego)
   }
 
   /*
@@ -105,6 +106,9 @@ export class Bot {
       jump: false,
       drift: false,
       grind: this.hab > 0.6,
+      // Mismo Flow que tú y ganado igual. Sólo lo quema si va perdiendo y en
+      // tramo derecho: por eso la carrera se decide al final y no en la mitad.
+      flow: this.apurado && p.flow >= 55 && curva < 0.02,
       spin: girando ? 1 : 0,
       tricks: { kickflip: flipea },
     };

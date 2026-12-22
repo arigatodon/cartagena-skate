@@ -1,0 +1,188 @@
+/* Cartagena Skate — capa visual "atardecer".
+   Va después de style.css y sólo cambia la apariencia: los tamaños y el
+   acomodo de los controles táctiles siguen mandando desde allá. */
+
+:root {
+  --neon:   #2ff3d6;
+  --magenta:#ff3d8b;
+  --sol:    #ffb84d;
+  --noche:  #160d24;
+  --panel:  rgba(22, 13, 36, 0.58);
+  --borde:  rgba(255, 220, 190, 0.16);
+  --pesada: 'Avenir Next Condensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', 'Segoe UI', system-ui, sans-serif;
+}
+
+/* ---------------------------------------------------------------- HUD */
+
+.kmh span, .puesto, .panel.score .pts, #comboBox, .toast, #cuenta, h1, h2,
+.rpuesto, #rank, #flowBox .flow-nom, #rebufo {
+  font-family: var(--pesada);
+  font-style: italic;
+  font-weight: 900;
+}
+
+/* El desenfoque de fondo se recalcula en cada cuadro porque detrás hay un
+   lienzo animado: en GPU integrada costaba más que dibujar los rivales. */
+.panel, .tbtn, .screen { backdrop-filter: none; }
+
+.panel { border: 0; border-radius: 4px 14px 4px 14px; box-shadow: inset 0 0 0 1px var(--borde); }
+
+.toast { font-size: 1.15rem; letter-spacing: 0.01em; }
+.toast.big { font-size: 1.7rem; color: var(--sol); }
+.toast.neon { color: var(--neon); text-shadow: 0 0 14px rgba(47, 243, 214, 0.55), 0 2px 6px rgba(0, 0, 0, 0.8); }
+.toast.grande { font-size: 2.8rem; }
+
+#comboBox { top: 24%; }
+#comboPts { font-size: 2.5rem; line-height: 1; color: #fff; }
+#comboPts em { font-size: 1.7rem; color: var(--magenta); }
+#comboText { max-width: 60vw; font-size: 1rem; color: var(--sol); }
+
+/* Barra de Flow */
+#flowBox {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  opacity: 0.72; transition: opacity 0.2s;
+}
+#flowBox .flow-nom { font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.04em; }
+#flowBox .flow-bar {
+  position: relative; width: min(300px, 34vw); height: 13px; overflow: hidden;
+  transform: skewX(-22deg); background: rgba(22, 13, 36, 0.66);
+  box-shadow: inset 0 0 0 1px var(--borde);
+}
+/* Marca del mínimo para encenderlo (35 %). */
+#flowBox .flow-bar::after {
+  content: ''; position: absolute; left: 35%; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.55);
+}
+#flowFill {
+  display: block; height: 100%; transform: scaleX(0); transform-origin: left;
+  background: linear-gradient(90deg, var(--magenta), var(--sol) 55%, var(--neon));
+}
+#flowBox kbd { opacity: 0.4; }
+#flowBox.listo, #flowBox.activo { opacity: 1; }
+#flowBox.listo kbd { opacity: 1; background: var(--neon); color: var(--noche); border-color: transparent; animation: tecla 0.7s ease-in-out infinite alternate; }
+#flowBox.listo .flow-nom, #flowBox.activo .flow-nom { color: var(--neon); }
+#flowBox.activo .flow-bar { box-shadow: 0 0 22px rgba(47, 243, 214, 0.75); }
+@keyframes tecla { to { transform: translateY(-3px) scale(1.12); } }
+
+#rebufo {
+  position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%);
+  font-size: 0.95rem; text-transform: uppercase; color: var(--neon);
+  opacity: 0; transition: opacity 0.15s;
+}
+#rebufo.on { opacity: 1; }
+
+/* Cuenta regresiva */
+#cuenta {
+  position: absolute; left: 0; right: 0; top: 24%; text-align: center; pointer-events: none;
+  font-size: clamp(5rem, 20vh, 12rem); line-height: 1; color: #fff;
+  text-shadow: 0 0.04em 0 var(--magenta), 0 0 50px rgba(255, 130, 60, 0.6);
+}
+#cuenta.late  { animation: cae 0.95s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+#cuenta.fuera { animation: vuela 0.75s ease-in both; color: var(--sol); }
+@keyframes cae   { 0% { transform: scale(2.2); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.94); opacity: 0.9; } }
+@keyframes vuela { 0% { transform: scale(1.1); opacity: 1; } 45% { opacity: 1; } 100% { transform: scale(2.6); opacity: 0; } }
+
+/* Escritorio: las cifras grandes van a las esquinas y el centro queda libre. */
+@media (min-width: 821px) {
+  body:not(.tactil) .hud-top { padding: 16px 20px; justify-content: center; }
+  body:not(.tactil) .panel.speed {
+    position: absolute; right: 24px; bottom: 20px; min-width: 190px;
+    background: none; box-shadow: none; text-align: right; padding: 0;
+  }
+  body:not(.tactil) .kmh { justify-content: flex-end; }
+  body:not(.tactil) .kmh span { font-size: 5.6rem; letter-spacing: -0.04em; line-height: 0.82; text-shadow: 0 3px 16px rgba(20, 8, 30, 0.6); }
+  body:not(.tactil) .kmh small { font-size: 1rem; opacity: 0.85; }
+  body:not(.tactil) .panel.speed .bar { height: 9px; border-radius: 0; transform: skewX(-22deg); background: rgba(22, 13, 36, 0.6); }
+
+  body:not(.tactil) .panel.score {
+    position: absolute; right: 24px; top: 16px; background: none; box-shadow: none; padding: 0;
+  }
+  body:not(.tactil) .panel.score .pts { font-size: 2.9rem; color: #fff; text-shadow: 0 2px 12px rgba(20, 8, 30, 0.6); }
+  body:not(.tactil) .panel.score .lbl { opacity: 0.85; }
+
+  body:not(.tactil) .panel.carrera { left: 24px; top: 16px; background: none; box-shadow: none; padding: 0; gap: 6px; }
+  body:not(.tactil) .puesto { font-size: 4.6rem; line-height: 0.9; text-shadow: 0 3px 16px rgba(20, 8, 30, 0.6); }
+  body:not(.tactil) #tabla li { opacity: 1; font-size: 0.84rem; background: rgba(22, 13, 36, 0.5); border-radius: 0; padding: 3px 9px; }
+  body:not(.tactil) #tabla li.yo { background: linear-gradient(90deg, rgba(255, 61, 139, 0.75), rgba(255, 61, 139, 0.15)); border-left: 0; }
+
+  body:not(.tactil) #minimap { left: 24px; right: auto; bottom: 20px; background: none; border: 0; }
+  body:not(.tactil) .meta { font-size: 0.86rem; opacity: 1; }
+}
+body.tactil #flowBox { bottom: 8px; }
+body.tactil #flowBox kbd { display: none; }
+body.tactil #flowBox .flow-bar { width: 24vw; }
+body.tactil #rebufo { bottom: 28px; }
+.tbtn.flowbtn { background: rgba(255, 61, 139, 0.4); border-color: rgba(255, 61, 139, 0.75); }
+
+/* --------------------------------------------------------------- Menús */
+
+#menu { justify-content: flex-start; align-items: stretch; padding: 0;
+  background: linear-gradient(90deg, rgba(22, 13, 36, 0.94) 0%, rgba(22, 13, 36, 0.82) 34%, rgba(22, 13, 36, 0) 66%); }
+#menu .card {
+  width: min(640px, 100%); min-height: 100%; margin: 0; padding: clamp(14px, 4vh, 44px) 24px 24px clamp(20px, 4vw, 64px);
+  background: none; border: 0; border-radius: 0; box-shadow: none; text-align: left;
+  display: flex; flex-direction: column; justify-content: center;
+}
+#menu h1 {
+  font-size: clamp(2.6rem, 6.6vw, 5.4rem); line-height: 0.84; letter-spacing: -0.045em; text-transform: uppercase;
+  color: #fff;
+}
+#menu h1 em {
+  display: block; font-style: italic; padding-right: 0.1em;
+  background: linear-gradient(180deg, #ffe08a 10%, #ff8a3d 48%, var(--magenta) 88%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+#menu .sub { margin-top: 12px; opacity: 0.9; }
+#menu .stats-row { justify-content: flex-start; margin: 12px 0; }
+#menu .stats-row b { font-size: 1.25rem; color: var(--sol); }
+#menu .ruta { display: none; }
+#menu .progreso { justify-content: flex-start; margin: 0 0 14px; }
+#menu .sec-tit { color: var(--sol); }
+#menu .chars { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 0; }
+#menu .char {
+  margin: 0; padding: 8px 9px; border-radius: 3px 10px 3px 10px; color: var(--cal);
+  text-transform: none; letter-spacing: 0; border: 0;
+  background: rgba(255, 255, 255, 0.07);
+}
+#menu .char:hover { background: rgba(255, 255, 255, 0.14); }
+#menu .char[aria-pressed="true"] { background: rgba(255, 61, 139, 0.34); box-shadow: inset 0 0 0 2px var(--magenta); }
+#menu .char-desc { display: none; }
+#menu .char-stats { flex-wrap: wrap; gap: 1px 6px; }
+#menu .char-stats b { color: var(--sol); }
+
+#menu .arranque { justify-content: flex-start; margin-top: 16px; }
+#menu .arranque button { margin-top: 0; }
+button { border-radius: 3px 14px 3px 14px; background: linear-gradient(180deg, #ffc65c, #ff7a3d); color: #2a0d12; }
+button.reto { background: rgba(47, 243, 214, 0.9); color: #06201c; }
+button.ghost { background: rgba(255, 255, 255, 0.08); }
+button:focus-visible, summary:focus-visible { outline: 3px solid var(--neon); outline-offset: 2px; }
+#startBtn { font: italic 900 1.5rem/1 var(--pesada); padding: 15px 56px; }
+#menu .reto-info { text-align: left; max-width: 52ch; }
+
+.ayuda { margin-top: 12px; }
+.ayuda summary { cursor: pointer; font-size: 0.86rem; color: var(--sol); width: fit-content; }
+.ayuda .controls { margin-top: 10px; border-bottom: 0; padding-bottom: 0; }
+.ayuda .controls h3 { color: var(--sol); }
+.ayuda .tip { margin: 12px 0 0; max-width: 62ch; opacity: 0.85; }
+#menu .foot { opacity: 0.7; }
+#menu .opciones { justify-content: flex-start; }
+
+#pause, #results { background: radial-gradient(ellipse at 50% 40%, rgba(60, 20, 60, 0.62), rgba(16, 8, 26, 0.9)); }
+.card.small { background: rgba(26, 14, 40, 0.9); border: 0; border-radius: 6px 26px 6px 26px; box-shadow: inset 0 0 0 1px var(--borde), 0 24px 70px rgba(0, 0, 0, 0.5); }
+.rpuesto { font-size: 3.6rem; }
+#rank { color: var(--sol); }
+
+@media (max-width: 820px) {
+  #menu { background: linear-gradient(180deg, rgba(22, 13, 36, 0.55), rgba(22, 13, 36, 0.94) 45%); }
+  #menu .chars { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 760px) { #menu .stats-row { display: none; } #menu .sub { margin: 8px 0; } }
+@media (max-height: 460px) {
+  #menu .card { justify-content: flex-start; padding: 10px 18px; }
+  #menu h1 { font-size: 1.9rem; } #menu h1 em { display: inline; }
+  #menu .char-stats { display: none; }
+  #startBtn { font-size: 1.1rem; padding: 11px 34px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #cuenta.late, #cuenta.fuera, #flowBox.listo kbd { animation-duration: 0.01s; }
+}

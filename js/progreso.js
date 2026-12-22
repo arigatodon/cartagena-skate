@@ -162,9 +162,9 @@ export function registrarBajada(trazado, charId, marca) {
  * los mismos umbrales.
  */
 export const MEDALLAS = [
-  { id: 'bronce', nombre: 'Bronce', tiempo: 140 },
-  { id: 'plata',  nombre: 'Plata',  tiempo: 125 },
-  { id: 'oro',    nombre: 'Oro',    tiempo: 115 },
+  { id: 'bronce', nombre: 'Bronce', tiempo: 130 },
+  { id: 'plata',  nombre: 'Plata',  tiempo: 115 },
+  { id: 'oro',    nombre: 'Oro',    tiempo: 105 },
 ];
 
 // Cuántas medallas da un tiempo: 0 ninguna, 1 bronce, 2 plata, 3 oro.
@@ -246,12 +246,12 @@ export function registrarLogro(trazado, charId, nivel, cumplidos) {
 /* Opciones                                                            */
 /* ------------------------------------------------------------------ */
 
-const OPCIONES_DEF = { fantasma: true };
+const OPCIONES_DEF = { fantasma: true, musica: true };
 
 export function leerOpciones() {
   const o = leerJSON(CLAVE_OPCIONES);
   const out = { ...OPCIONES_DEF };
-  if (esObj(o) && typeof o.fantasma === 'boolean') out.fantasma = o.fantasma;
+  if (esObj(o)) for (const k of Object.keys(out)) if (typeof o[k] === 'boolean') out[k] = o[k];
   return out;
 }
 

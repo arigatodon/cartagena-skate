@@ -22,7 +22,9 @@ import * as THREE from '../vendor/three.module.js';
 import { ROAD_HALF } from './track.js';
 import * as TX from './textures.js';
 import { buildCharacter, poseCharacter, getChar } from './characters.js';
-import { Particulas } from './particulas.js';
+import { Particulas, Estela } from './particulas.js';
+import { PostProceso } from './postproceso.js';
+import { fusionarEstaticos } from './optimizar.js';
 
 const CAM_BACK  = 5.4;
 const CAM_UP    = 2.15;
@@ -70,16 +72,20 @@ export class Renderer3D {
     this.rand = mulberry32(0xCA27A);
     this.time = 0;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     // En celular se limita a 1,5: rellenar 2 km de escena a DPR 3 en una GPU
     // móvil tira los cuadros por segundo al suelo y la diferencia no se ve.
     const movil = window.matchMedia('(pointer: coarse)').matches;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, movil ? 1.5 : 2));
+    this.dprMax = Math.min(window.devicePixelRatio || 1, movil ? 1.5 : 2);
+    this.dpr = this.dprMax;
+    this.renderer.setPixelRatio(this.dpr);
+    this.post = new PostProceso(this.renderer);
+    this.ritmo = { media: 16, lentos: 0, holgados: 0, subidas: 0 };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // 0,95: con el sol de atardecer a 2,35 las fachadas al poniente se iban a
     // blanco puro y se perdía el color de la casa.
-    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.toneMappingExposure = 1.0;
 
     this.scene = new THREE.Scene();
     // Empieza cerca (170 m) a propósito: la bruma es lo que hace que la avenida
@@ -109,7 +115,10 @@ export class Renderer3D {
     this.reconstruirProps();
     this.buildLandmarks();
     this.buildFinish();
+    this.fusion = fusionarEstaticos(this.scene);
+    this.aplicarSombras(this.scene);
     this.particulas = new Particulas(this.scene);
+    this.estela = new Estela(this.scene);
 
     this.racers = [];
     this.setRacers([{ charId: 'rucio' }]);
@@ -280,10 +289,10 @@ export class Renderer3D {
    */
   buildLights() {
     // Luz de relleno: lo que no toca el sol se llena con el azul del cielo por
-    // arriba y el rebote tostado del cerro por abajo. Baja (0,55) a propósito —
-    // con relleno alto las sombras se aguan y se pierde el contraste del
-    // contraluz.
-    this.scene.add(new THREE.HemisphereLight(0x9dc0e8, 0x6d5334, 0.62));
+    // arriba y el rebote tostado del cerro por abajo. Con el sol de frente casi
+    // TODO lo que ve la cámara está a la sombra, así que de esta luz depende que
+    // el pueblo tenga color: a 0,62 las casas y los corredores salían negros.
+    this.scene.add(new THREE.HemisphereLight(0xa9b6ea, 0x9a6a48, 1.35));
 
     const dir = new THREE.Vector3(
       -Math.cos(SOL_ALTURA) * Math.cos(SOL_AZIMUT), Math.sin(SOL_ALTURA),
@@ -291,7 +300,7 @@ export class Renderer3D {
     this.solDir = dir.clone().normalize();
     this.solOffset = this.solDir.clone().multiplyScalar(SOMBRA_LADO * 0.85);
 
-    const sun = new THREE.DirectionalLight(0xffc47a, 2.35);
+    const sun = new THREE.DirectionalLight(0xffb45e, 3.6);
     sun.position.copy(this.solOffset);
     this.scene.add(sun, sun.target);
     this.sun = sun;
@@ -303,7 +312,7 @@ export class Renderer3D {
      */
     const movil = window.matchMedia('(pointer: coarse)').matches;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     sun.castShadow = true;
     const res = movil ? 1024 : 2048;
     sun.shadow.mapSize.set(res, res);
@@ -318,8 +327,8 @@ export class Renderer3D {
     sun.shadow.normalBias = 0.09;
 
     // Contraluz frío desde el oriente: despega las siluetas del fondo dorado.
-    const fill = new THREE.DirectionalLight(0x8fb4d8, 0.35);
-    fill.position.set(600, 300, -500);
+    const fill = new THREE.DirectionalLight(0xc3b2e6, 1.0);
+    fill.position.set(600, 260, -200);
     this.scene.add(fill);
   }
 
@@ -332,8 +341,8 @@ export class Renderer3D {
    * pavimento); 'recibe' sólo la recibe (el terreno no necesita proyectarse
    * sobre sí mismo y es la malla más pesada de la escena).
    */
-  aplicarSombras() {
-    this.scene.traverse(o => {
+  aplicarSombras(raiz) {
+    raiz.traverse(o => {
       if (!o.isMesh && !o.isInstancedMesh) return;
       const modo = o.userData.sombra;
       if (modo === 'no') return;
@@ -355,10 +364,11 @@ export class Renderer3D {
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        cenit:     { value: new THREE.Color(0x2a5f9e) },
-        medio:     { value: new THREE.Color(0x86a8c8) },
+        cenit:     { value: new THREE.Color(0x3a4f9c) },
+        medio:     { value: new THREE.Color(0xd98fa0) },
+        tiempo:    { value: 0 },
         horizonte: { value: new THREE.Color(COLOR_BRUMA) },
-        halo:      { value: new THREE.Color(0xffd79a) },
+        halo:      { value: new THREE.Color(0xff9a4a) },
         disco:     { value: new THREE.Color(0xfff3d8) },
         solDir:    { value: this.solDir.clone() },
       },
@@ -368,22 +378,40 @@ export class Renderer3D {
           gl_Position = projectionMatrix*viewMatrix*wp; }`,
       fragmentShader: `
         uniform vec3 cenit,medio,horizonte,halo,disco,solDir;
+        uniform float tiempo;
         varying vec3 vDir;
+        float h2(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+        float ru(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
         void main(){
           vec3 d = normalize(vDir);
           float h = clamp(d.y, -1.0, 1.0);
-          vec3 c = h > 0.0 ? mix(medio, cenit, pow(h, 0.62))
+          vec3 c = h > 0.0 ? mix(medio, cenit, pow(h, 0.55))
                            : mix(medio, horizonte, pow(-h, 0.30));
           // Franja cálida pegada al horizonte, en toda la vuelta.
           c = mix(c, horizonte, pow(1.0 - min(abs(h) * 5.5, 1.0), 2.0) * 0.75);
           // Halo del sol: ancho y suave, más un núcleo chico y brillante.
           float cos_ = max(dot(d, normalize(solDir)), 0.0);
-          c = mix(c, halo, pow(cos_, 3.5) * 0.85);
-          c = mix(c, disco, pow(cos_, 110.0));
+          c = mix(c, halo, pow(cos_, 5.0) * 0.80);
+          // Nubes estiradas de la vaguada, encendidas por abajo cerca del sol.
+          if (h > 0.02) {
+            vec2 q = d.xz / (h + 0.12);
+            q = vec2(q.x*0.55 + tiempo*0.006, q.y*1.7);
+            float n = ru(q)*0.55 + ru(q*2.3+7.0)*0.28 + ru(q*5.1+3.0)*0.17;
+            float nube = smoothstep(0.50, 0.78, n) * smoothstep(0.02, 0.16, h);
+            vec3 cn = mix(vec3(0.42,0.20,0.36), vec3(1.7,0.72,0.34), pow(cos_, 2.5));
+            c = mix(c, cn, nube * 0.72);
+          }
+          // Resplandor y disco. Pasan de 1,0: son lo que alimenta el brillo.
+          c += halo * pow(cos_, 40.0) * 0.55;
+          c = mix(c, disco * 6.0, smoothstep(0.9991, 0.9995, cos_));
           gl_FragColor = vec4(c, 1.0);
         }`,
     });
+    this.skyMat = mat;
+    // Al final de lo opaco: así sólo se calcula donde de verdad se ve cielo.
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(FAR * 0.9, 32, 20), mat);
+    this.sky.renderOrder = 1;
     this.sky.frustumCulled = false;
     this.sky.userData.sombra = 'no';
     this.scene.add(this.sky);
@@ -446,8 +474,10 @@ export class Renderer3D {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    this.scene.add(new THREE.Mesh(geo,
-      new THREE.MeshLambertMaterial({ map: TX.cerro(), vertexColors: true })));
+    const terreno = new THREE.Mesh(geo,
+      new THREE.MeshLambertMaterial({ map: TX.cerro(), vertexColors: true }));
+    terreno.userData.sombra = 'recibe';
+    this.scene.add(terreno);
   }
 
   /*
@@ -480,7 +510,26 @@ export class Renderer3D {
     geo.computeVertexNormals();
     this.seaTex = TX.mar();
     this.seaTex.repeat.set(1, 1);
-    this.sea = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: this.seaTex, color: 0xa8ccdc }));
+    const agua = new THREE.MeshPhongMaterial({
+      map: this.seaTex, color: 0x7fb0c4, specular: 0xffa85a, shininess: 60 });
+    // Oleaje en la normal: el sol se quiebra en miles de reflejos y queda el
+    // camino dorado sobre la bahía, sin mover un solo vértice.
+    this.uMar = { value: 0 };
+    agua.onBeforeCompile = sh => {
+      sh.uniforms.uMar = this.uMar;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMar;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMar = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMar;\nuniform float uMar;')
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+          { vec2 p = vMar.xz; float t = uMar;
+            float dx = cos(p.x*0.21+t*1.1)*0.10 + cos(p.x*0.63+p.y*0.41-t*1.7)*0.09 + cos(p.x*1.9-p.y*1.3+t*2.6)*0.07;
+            float dz = cos(p.y*0.17-t*0.9)*0.10 + cos(p.y*0.71-p.x*0.35+t*1.5)*0.09 + cos(p.y*2.1+p.x*1.1-t*2.9)*0.07;
+            normal = normalize((viewMatrix * vec4(normalize(vec3(dx, 1.0, dz)), 0.0)).xyz); }`);
+    };
+    this.sea = new THREE.Mesh(geo, agua);
+    this.sea.userData.sombra = 'no';
     this.scene.add(this.sea);
 
     // Espuma de la rompiente pegada a la línea de costa.
@@ -500,6 +549,7 @@ export class Renderer3D {
     this.espuma = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({
       map: this.espumaTex, transparent: true, depthWrite: false, opacity: 0.85 }));
     this.espuma.renderOrder = 2;
+    this.espuma.userData.sombra = 'no';
     this.scene.add(this.espuma);
   }
 
@@ -571,7 +621,12 @@ export class Renderer3D {
     rg.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2));
     rg.setIndex(ridx);
     rg.computeVertexNormals();
-    this.scene.add(new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ map: TX.asfalto() })));
+    // Phong y no Lambert: con el sol bajo y de frente, el asfalto gastado
+    // devuelve una franja dorada que baja contigo toda la avenida.
+    const calle = new THREE.Mesh(rg, new THREE.MeshPhongMaterial({
+      map: TX.asfalto(), specular: 0x9a5a2c, shininess: 22 }));
+    calle.userData.sombra = 'recibe';
+    this.scene.add(calle);
 
     // --- Veredas y taludes (textura de baldosa, con color por tipo) ----
     const pos = [], uv = [], col = [], idx = [];
@@ -600,8 +655,10 @@ export class Renderer3D {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    this.scene.add(new THREE.Mesh(g,
-      new THREE.MeshLambertMaterial({ map: TX.vereda(), vertexColors: true })));
+    const veredas = new THREE.Mesh(g,
+      new THREE.MeshLambertMaterial({ map: TX.vereda(), vertexColors: true }));
+    veredas.userData.sombra = 'recibe';
+    this.scene.add(veredas);
 
     this.buildCrosswalks();
   }
@@ -761,12 +818,11 @@ export class Renderer3D {
         new THREE.MeshLambertMaterial({ color: 0x9a8358 }));
       tronco.position.y = h / 2;
       g.add(tronco);
-      const hojaMat = new THREE.MeshLambertMaterial({ color: 0x4a7a45, side: THREE.DoubleSide });
-      for (let k = 0; k < 7; k++) {
-        const hoja = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.75), hojaMat);
-        hoja.position.set(0, h - 0.1, 0);
-        hoja.rotation.set(-0.5 - rand() * 0.3, (k / 7) * Math.PI * 2, 0, 'YXZ');
-        hoja.translateX(1.6);
+      const hojaMat = new THREE.MeshLambertMaterial({ color: 0x5c9a4c, side: THREE.DoubleSide });
+      for (let k = 0; k < 11; k++) {
+        const hoja = new THREE.Mesh(this.hojaPalma(2.6 + rand() * 0.9, 0.5 + rand() * 0.7), hojaMat);
+        hoja.position.set(0, h - 0.05, 0);
+        hoja.rotation.y = (k / 11) * Math.PI * 2 + rand() * 0.3;
         g.add(hoja);
       }
     } else {
@@ -782,6 +838,27 @@ export class Renderer3D {
         g.add(copa);
       }
     }
+    return g;
+  }
+
+  // Hoja de palmera: nace hacia arriba, se arquea y cae en punta. Dos faldones
+  // en V a lo largo del nervio, para que se lea desde cualquier ángulo.
+  hojaPalma(largo, alza) {
+    const N = 5, pos = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, x = largo * t;
+      const y = alza * Math.sin(t * 2.0) - 1.5 * t * t;
+      const w = 0.42 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.15));
+      pos.push(x, y - w * 0.45, -w, x, y, 0, x, y - w * 0.45, w);
+      if (i < N) {
+        const a = i * 3;
+        idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3, a + 1, a + 2, a + 4, a + 2, a + 5, a + 4);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
     return g;
   }
 
@@ -856,9 +933,12 @@ export class Renderer3D {
           const comercio = amb === 'centro' || (amb === 'playa' && rand() < 0.5);
           const ti = (rand() * (comercio ? TX.NUM_LOCALES : TX.NUM_FACHADAS)) | 0;
           const clave = comercio ? `local${ti}` : `fachada${ti}`;
-          const mat = comercio
-            ? new THREE.MeshLambertMaterial({ map: TX.local(ti) })
-            : new THREE.MeshLambertMaterial({ map: TX.fachada(ti) });
+          let mat = null;
+          if (!porTextura.has(clave)) {
+            const map = comercio ? TX.local(ti) : TX.fachada(ti);
+            mat = new THREE.MeshLambertMaterial({ map, emissive: 0xffffff,
+              emissiveMap: TX.luzDe(clave, ti), emissiveIntensity: 1.5 });
+          }
 
           // vRep: la fachada repite ventanas por piso, pero el toldo y el
           // letrero de un local deben salir una sola vez.
@@ -1107,6 +1187,7 @@ export class Renderer3D {
     this.buildKickers();
     this.buildBoosts();
     this.buildObstacles();
+    this.aplicarSombras(this.grupoProps);
   }
 
   buildKickers() {
@@ -1119,7 +1200,7 @@ export class Renderer3D {
     g.setIndex([0,1,2, 0,2,3, 0,3,4, 0,4,5, 0,5,1, 1,5,2, 2,5,4, 2,4,3]);
     g.computeVertexNormals();
     const mesh = new THREE.InstancedMesh(g,
-      new THREE.MeshLambertMaterial({ color: 0xd9a63f }), props.length);
+      new THREE.MeshLambertMaterial({ color: 0xffb02e, emissive: 0x5a2c00 }), props.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(),
           p = new THREE.Vector3(), sc = new THREE.Vector3();
     props.forEach((pr, i) => {
@@ -1140,7 +1221,7 @@ export class Renderer3D {
     // mallas pero el galón es el mismo.
     this.boostTex = this.boostTex || TX.turbo();
     const mat = new THREE.MeshBasicMaterial({
-      map: this.boostTex, transparent: true, opacity: 0.9,
+      map: this.boostTex, transparent: true, opacity: 0.95, color: new THREE.Color(2.4, 2.4, 2.4),
       depthWrite: false, side: THREE.DoubleSide });
     this.boostMeshes = [];
     const geo = new THREE.PlaneGeometry(6.0, 7.0);
@@ -1152,6 +1233,7 @@ export class Renderer3D {
       mesh.rotation.set(-Math.PI / 2, s.heading + Math.PI, 0, 'YXZ');
       mesh.renderOrder = 3;
       mesh.userData.prop = pr;
+      mesh.userData.sombra = 'no';
       this.grupoProps.add(mesh);
       this.boostMeshes.push(mesh);
     }
@@ -1205,7 +1287,19 @@ export class Renderer3D {
     const props = this.collect('obstacle');
     const by = {};
     for (const p of props) (by[p.kind] || (by[p.kind] = [])).push(p);
-    const lam = (opts) => new THREE.MeshLambertMaterial(opts);
+    // Lo que queda entre la cámara y el skater se deshace en una trama: chocar un
+    // auto terminaba con el maletero tapando toda la pantalla.
+    const lam = (opts) => {
+      const mat = new THREE.MeshLambertMaterial(opts);
+      mat.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>',
+          `#include <clipping_planes_fragment>
+          { vec2 b = mod(floor(gl_FragCoord.xy), 4.0);
+            float trama = (mod(b.x*2.0 + b.y*3.0, 4.0) + mod(b.x + b.y*2.0, 4.0)*0.25) / 5.0;
+            if (smoothstep(3.6, 5.4, vViewPosition.z) <= trama) discard; }`);
+      };
+      return mat;
+    };
 
     /*
      * Auto a escala real: 1,4 m al techo. El modelo anterior era una caja de
@@ -1539,6 +1633,7 @@ export class Renderer3D {
 
       const r = { root, spin, roll, rig, shadow, charId: def.charId, alturaGrind: 0 };
       if (def.fantasma) this.volverFantasma(r);
+      else rig.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
       return r;
     });
     this.charId = defs[0]?.charId;
@@ -1632,21 +1727,51 @@ export class Renderer3D {
     this.seaBias = 0;
     this.time = 0;
     for (const r of this.racers || []) r.alturaGrind = 0;
+    this.estela.limpiar();
   }
 
   resize() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
+    this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(w, h, false);
+    this.post.tamano(this.canvas.width, this.canvas.height);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
   /*
-   * `estados` es el arreglo de corredores; el 0 es el jugador y la cámara lo
-   * sigue a él.
+   * Resolución adaptable. Se mira el intervalo REAL entre cuadros y no lo que
+   * tarda el JavaScript: en una GPU integrada el cuello de botella es rellenar
+   * píxeles, y eso no aparece en el reloj de la CPU.
    */
-  render(estados, dt) {
+  vigilar(intervalo) {
+    if (intervalo > 0.2) return;                 // volver de otra pestaña
+    const r = this.ritmo;
+    r.media += (intervalo * 1000 - r.media) * 0.06;
+    r.lentos = r.media > 19.5 ? r.lentos + 1 : 0;
+    r.holgados = r.media < 17.4 ? r.holgados + 1 : 0;
+    if (r.lentos > 45) {
+      if (this.dpr > this.dprMax * 0.65) this.dpr = Math.max(this.dprMax * 0.65, this.dpr * 0.86);
+      else if (this.post.brillo) this.post.brillo = false;
+      else return;
+      r.lentos = 0; r.media = 16;
+      this.resize();
+    } else if (r.holgados > 420 && this.dpr < this.dprMax && r.subidas < 2) {
+      // Se intenta recuperar nitidez, pero pocas veces: subir y bajar sin parar
+      // se nota más que quedarse un poco borroso.
+      r.subidas++; r.holgados = 0;
+      this.dpr = Math.min(this.dprMax, this.dpr * 1.12);
+      this.resize();
+    }
+  }
+
+  /*
+   * `estados` es el arreglo de corredores; el 0 es el jugador y la cámara lo
+   * sigue a él. `toma` es la cámara: { menu: true } gira alrededor de tu skater,
+   * { salida: 0..1 } es el barrido de la cuenta regresiva.
+   */
+  render(estados, dt, toma = {}) {
     this.time += dt;
     const t = this.track;
     const state = estados[0];
@@ -1670,12 +1795,23 @@ export class Renderer3D {
     }
     this.particulas.update(dt);
 
+    this.flowVis = lerp(this.flowVis || 0, state.flow ? 1 : 0, 1 - Math.exp(-dt * 7));
+    this.golpe = Math.max(0, (this.golpe || 0) - dt * 3.2);
+    if (yo && muestra0) {
+      this.estela.update(yo.root.position, muestra0, dt, this.flowVis,
+        toma.menu ? 0 : clamp((state.speedRatio - 0.55) * 1.6, 0, 0.7) + this.flowVis);
+    }
+
     const d = clamp(state.position, 0, t.total - 0.5);
     const lat = state.playerX * ROAD_HALF;
 
     // --- Cámara ---------------------------------------------------------
     const back = t.sample(clamp(d - CAM_BACK, 0, t.total));
     const aim  = t.sample(clamp(d + CAM_AHEAD, 0, t.total));
+    // En la largada no hay pista hacia atrás: se prolonga en línea recta, o la
+    // cámara queda encima del skater hasta que avanza.
+    const falta = Math.max(0, CAM_BACK - d);
+    back.x -= back.fx * falta; back.z -= back.fz * falta;
     const k = 1 - Math.exp(-dt * 9);
 
     /*
@@ -1707,14 +1843,58 @@ export class Renderer3D {
       this.camera.position.x += (Math.random() - 0.5) * state.shake * 0.35;
       this.camera.position.y += (Math.random() - 0.5) * state.shake * 0.28;
     }
-    const fov = 68 + state.speedRatio * 14;
+    const fov = 68 + state.speedRatio * 14 + this.flowVis * 9;
     this.camera.fov = lerp(this.camera.fov, fov, k);
+
+    // --- Tomas de menú y de salida --------------------------------------
+    const libre = toma.menu ? 1 : toma.salida !== undefined ? 1 - toma.salida : 0;
+    if (libre > 0 && yo) {
+      const s0 = muestra0, e = libre * libre * (3 - 2 * libre);
+      // En el menú la cámara se mece frente al skater; en la salida arranca de
+      // ahí mismo y barre hasta ponerse a su espalda.
+      const ang = toma.menu ? 0.62 + Math.sin(this.time * 0.22) * 0.30 : e * 2.6;
+      const dist = toma.menu ? 3.9 : 4.6;
+      const fx = toma.menu ? Math.cos(ang) : -Math.cos(ang), lx = Math.sin(ang);
+      const o = yo.root.position;
+      this.tmp.set(o.x + (s0.fx * fx + s0.rx * lx) * dist, o.y + (toma.menu ? 0.85 : 1.5),
+                   o.z + (s0.fz * fx + s0.rz * lx) * dist);
+      // La órbita manda casi todo el barrido y sólo al final se funde con la
+      // cámara de carrera: mezclarlas a medias perdía de vista al skater.
+      const w = toma.menu ? 1 : Math.min(1, e * 3.5);
+      this.camera.position.lerp(this.tmp, w);
+      this.camera.fov = lerp(this.camera.fov, 52, e * 0.8);
+      this.tmp.set(o.x, o.y + 0.85, o.z);
+      if (toma.menu) {
+        // El panel ocupa la izquierda: se corre la mira para dejar al skater a la
+        // derecha del encuadre. Con pantalla angosta queda centrado.
+        const corre = this.camera.aspect > 1.2 ? 1.25 : 0;
+        const vx = o.x - this.camera.position.x, vz = o.z - this.camera.position.z;
+        const vl = Math.hypot(vx, vz) || 1;
+        this.tmp.x += (vz / vl) * corre; this.tmp.z -= (vx / vl) * corre;
+      }
+      this.camAim2 = (this.camAim2 || new THREE.Vector3()).lerpVectors(this.camAim, this.tmp, w);
+      this.camera.lookAt(this.camAim2);
+    }
     this.camera.updateProjectionMatrix();
     this.sky.position.copy(this.camera.position);
+
+    /*
+     * El sol acompaña al jugador: el mapa de sombras sólo cubre SOMBRA_LADO
+     * metros. Se mueve a saltos de 4 m para que el borde de las sombras no
+     * tirite al deslizarse el mapa bajo ellas.
+     */
+    if (muestra0) {
+      const px = Math.round((muestra0.x + muestra0.fx * 55) / 4) * 4;
+      const pz = Math.round((muestra0.z + muestra0.fz * 55) / 4) * 4;
+      this.sun.target.position.set(px, Math.round(muestra0.y / 4) * 4, pz);
+      this.sun.position.copy(this.sun.target.position).add(this.solOffset);
+    }
 
     // --- Animaciones -----------------------------------------------------
     this.boostTex.offset.y = (this.time * 1.6) % 1;
     this.seaTex.offset.y = (this.time * 0.004) % 1;
+    this.uMar.value = this.time;
+    this.skyMat.uniforms.tiempo.value = this.time;
     this.espumaTex.offset.x = (this.time * 0.05) % 1;
     this.espuma.material.opacity = 0.7 + Math.sin(this.time * 1.3) * 0.15;
     for (const mesh of this.boostMeshes) {
@@ -1722,6 +1902,13 @@ export class Renderer3D {
       mesh.visible = !(usado !== undefined && state.gameTime - usado < 1.2);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // Las sombras se rehacen cuadro por medio: es una pasada entera de geometría
+    // y a 60 cuadros nadie nota que van a 30.
+    this.parSombra = !this.parSombra;
+    this.renderer.shadowMap.autoUpdate = false;
+    if (this.parSombra) this.renderer.shadowMap.needsUpdate = true;
+    this.post.render(this.scene, this.camera, {
+      vel: toma.menu ? 0 : clamp((state.speedRatio - 0.5) * 2, 0, 1),
+      flow: this.flowVis, golpe: this.golpe, tiempo: this.time });
   }
 }

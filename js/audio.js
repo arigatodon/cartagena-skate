@@ -140,6 +140,13 @@ export class Sfx {
     this.burst({ dur: 0.45, cutoff: 2200, gain: 0.30 });
     this.blip({ freq: 240, to: 60, dur: 0.4, type: 'sawtooth', gain: 0.16 });
   }
+  roce()   { this.burst({ dur: 0.18, cutoff: 5200, gain: 0.16, type: 'bandpass' }); }
+  cuenta(ya) { this.blip({ freq: ya ? 880 : 440, dur: ya ? 0.5 : 0.16, type: 'square', gain: 0.12 }); }
+  flow()   {
+    this.burst({ dur: 0.7, cutoff: 6000, gain: 0.26 });
+    [220, 330, 440, 660, 880].forEach((f, i) =>
+      this.blip({ freq: f, to: f * 1.5, dur: 0.35, type: 'sawtooth', gain: 0.08, delay: i * 0.045 }));
+  }
   bump()   { this.burst({ dur: 0.14, cutoff: 400, gain: 0.28 }); }
   combo(n) {
     // Arpegio ascendente: mientras más largo el combo, más notas.

@@ -31,7 +31,9 @@ Requiere un navegador con WebGL.
 | `Shift` junto a una baranda | **Grind** |
 | `Q` `E` | Girar en el aire |
 | `J` `K` `L` `U` `I` | Kickflip · Heelflip · Pop Shove-it · Varial · Impossible |
-| `R` `P` `M` | Reiniciar · Pausa · Silencio |
+| `F` | Quemar el **Flow** (desde 35 %) |
+| `Enter` | Bajar, desde el menú o los resultados |
+| `R` `P` `N` `M` | Reiniciar · Pausa · Música · Silencio |
 
 ### En el celular
 
@@ -80,6 +82,20 @@ Contra simulación, con un piloto humano decente:
 | Piloto humano decente | 123 s |
 | Rival tranquilo | 136 s |
 
+### Flow, rozadas y rebufo
+
+- **Flow**: la barra se llena cobrando combos, pasando raspando a los obstáculos,
+  pisando turbos y yendo a la espalda de un rival. Encendida sube el tope de 100 a
+  ~112 km/h, y los combos que cobres valen la mitad más. Caerse la corta y la deja
+  a la mitad. Los rivales tienen la misma barra, pero sólo la queman si van
+  perdiendo contra ti.
+- **Rebufo**: a menos de 16 m detrás de un rival, en su línea, el aire frena la mitad.
+- **Partida perfecta**: empujar justo antes del ¡BAJA! (0,3 s) da salida rápida.
+
+Simulando nueve bajadas con los bots, el Flow rebaja el tiempo entre 3 y 17 s (unos
+11 s en promedio), y por eso las medallas piden 10 s menos que antes. Las ya ganadas
+se conservan.
+
 ### Récords, fantasma y reto del día
 
 Todo se guarda en el navegador (`localStorage`, claves `cs.*.v1`). Si el
@@ -96,7 +112,7 @@ que sin memoria entre sesiones.
   sale de la fecha local (AAAAMMDD). Todos bajan el mismo trazado ese día; tiene
   récord y fantasma propios, y un botón para copiar el resultado y compartirlo.
   Las barandas son las de siempre, y la bajada normal no cambia en nada.
-- **Medallas**: bronce, plata y oro por tiempo (2:20, 2:05 y 1:55) y tres
+- **Medallas**: bronce, plata y oro por tiempo (2:10, 1:55 y 1:45) y tres
   objetivos por bajada: sin caídas, combo x4 y todos los turbos. Son seis por
   personaje, 36 en total, y se cuentan en el menú y en cada ficha.
 
@@ -250,6 +266,9 @@ js/
   player.js           Física del skater y resolución de maniobras
   tricks.js           Catálogo de trucos, combos y puntaje
   audio.js            Sonido sintetizado con WebAudio
+  musica.js           Cumbia sintetizada por capas, según velocidad y Flow
+  postproceso.js      Resplandor, FXAA, desenfoque de velocidad y color
+  optimizar.js        Fusión de las mallas estáticas
   particulas.js       Chispas del grind y polvo de los aterrizajes
   progreso.js         Récords, medallas, opciones y reto del día
   fantasma.js         Grabación y reproducción de tu mejor bajada

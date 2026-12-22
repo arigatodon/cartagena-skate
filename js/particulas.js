@@ -156,3 +156,59 @@ export class Particulas {
     this.polvo.update(dt);
   }
 }
+
+/*
+ * Estela luminosa de la tabla. Es una cinta de N tramos que se reescribe en el
+ * mismo búfer; con mezcla aditiva, apagarla es llevar el color a negro.
+ */
+const TRAMOS = 34;
+export class Estela {
+  constructor(escena) {
+    this.puntos = [];
+    const g = new THREE.BufferGeometry();
+    this.pos = new THREE.BufferAttribute(new Float32Array(TRAMOS * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    this.col = new THREE.BufferAttribute(new Float32Array(TRAMOS * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    const idx = [];
+    for (let i = 0; i < TRAMOS - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    g.setAttribute('position', this.pos);
+    g.setAttribute('color', this.col);
+    g.setIndex(idx);
+    this.malla = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+    this.malla.frustumCulled = false;
+    this.malla.renderOrder = 5;
+    this.malla.visible = false;
+    escena.add(this.malla);
+    this.reloj = 0;
+  }
+
+  limpiar() { this.puntos.length = 0; this.malla.visible = false; }
+
+  // `flow` 0..1 cambia el color de brasa a neón; `fuerza` manda la opacidad.
+  update(p, s, dt, flow, fuerza) {
+    this.reloj += dt;
+    // A ritmo fijo, para que el largo no dependa de los cuadros por segundo.
+    if (this.reloj >= 1 / 60 || !this.puntos.length) {
+      this.reloj = 0;
+      const n = this.puntos.length >= TRAMOS ? this.puntos.pop() : {};
+      n.x = p.x; n.y = p.y + 0.05; n.z = p.z; n.rx = s.rx; n.rz = s.rz; n.f = Math.min(1.4, fuerza); n.k = flow;
+      this.puntos.unshift(n);
+    }
+    let viva = false;
+    for (let i = 0; i < TRAMOS; i++) {
+      const q = this.puntos[Math.min(i, this.puntos.length - 1)];
+      const t = 1 - i / (TRAMOS - 1);
+      const w = 0.02 + 0.07 * t;
+      const a = q.f * t * t * 0.5;
+      if (a > 0.01) viva = true;
+      this.pos.setXYZ(i * 2, q.x - q.rx * w, q.y, q.z - q.rz * w);
+      this.pos.setXYZ(i * 2 + 1, q.x + q.rx * w, q.y, q.z + q.rz * w);
+      const r = (1.6 * (1 - q.k) + 0.15 * q.k) * a, v = (0.55 * (1 - q.k) + 1.9 * q.k) * a, b = (0.12 * (1 - q.k) + 1.7 * q.k) * a;
+      this.col.setXYZ(i * 2, r, v, b);
+      this.col.setXYZ(i * 2 + 1, r, v, b);
+    }
+    this.pos.needsUpdate = this.col.needsUpdate = true;
+    this.malla.visible = viva;
+  }
+}

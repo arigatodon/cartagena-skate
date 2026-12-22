@@ -7,7 +7,8 @@
 
 import { buildTrack } from './track.js';
 import { Renderer3D } from './render3d.js';
-import { Player, CHARGE_TIME } from './player.js';
+import { Player, CHARGE_TIME, FLOW_MIN } from './player.js';
+import { Musica } from './musica.js';
 import { Sfx } from './audio.js';
 import { FLIP_TRICKS } from './tricks.js';
 import { ROSTER, DEFAULT_CHAR, getChar } from './characters.js';
@@ -34,12 +35,26 @@ const LENTA_DURA   = 0.35;   // s reales
 const LENTA_MINIMA = 0.3;    // escala de tiempo en lo más hondo
 const LENTA_PAUSA  = 2.5;    // s reales entre una cámara lenta y la siguiente
 
+/*
+ * Cuenta regresiva. La primera es completa, con barrido de cámara; al repetir
+ * va corta, porque "una más" tiene que ser inmediato. Empujar justo antes del
+ * ¡BAJA! da la partida perfecta; tener la tecla apretada desde antes, no.
+ */
+const CUENTA_LARGA   = 3.0;
+const CUENTA_CORTA   = 1.4;
+const PERFECTA_ANTES = 0.32;  // s antes de la partida en que hay que empujar
+const PERFECTA_VEL   = 8.5;   // m/s de salida (normal: 2)
+
+// Rebufo: hasta dónde, detrás de un rival, se siente su estela.
+const REBUFO_LARGO = 16, REBUFO_CERCA = 1.5, REBUFO_ANCHO = 0.2;
+
 const track  = buildTrack();
 const player = new Player(track);
 // El jugador lleva su propio enfriamiento de turbos: un rival que pasa justo
 // antes por la flecha no te deja sin turbo (ver player.js).
 player.enfriamientoPropio = true;
 const sfx    = new Sfx();
+const musica = new Musica(sfx);
 
 /*
  * La carrera son tres. Los rivales usan la MISMA clase Player y la misma
@@ -70,7 +85,7 @@ try {
 
 // Asa de depuración: permite inspeccionar escena, física y pista desde la
 // consola del navegador sin instrumentar el código cada vez.
-window.CS = { view, player, track, bots, corredores };
+window.CS = { view, player, track, bots, corredores, musica };
 
 const el = id => document.getElementById(id);
 const ui = {
@@ -80,6 +95,8 @@ const ui = {
   section: el('section'), dist: el('dist'), alt: el('alt'), time: el('time'),
   comboBox: el('comboBox'), comboText: el('comboText'),
   comboVal: el('comboVal'), comboMult: el('comboMult'),
+  flowBox: el('flowBox'), flowFill: el('flowFill'), rebufo: el('rebufo'), cuenta: el('cuenta'),
+  verMusica: el('verMusica'),
   toasts: el('toasts'), chargeBar: el('chargeBar'), chargeFill: el('chargeFill'),
   profile: el('profile'), minimap: el('minimap'),
   rTime: el('rTime'), rScore: el('rScore'), rCombo: el('rCombo'),
@@ -97,7 +114,7 @@ const ui = {
   compartirBtn: el('compartirBtn'),
 };
 
-let state = 'menu';   // menu | playing | paused | finished
+let state = 'menu';   // menu | cuenta | playing | paused | finished
 let lastTime = 0;
 let accumulator = 0;
 
@@ -116,8 +133,13 @@ let ultimoResultado = null;
 
 let lenta = 0, lentaPausa = 0;
 
+let cuenta = 0, cuentaTotal = 1, cuentaTexto = '';
+let empujoEn = -1;        // cuánto faltaba cuando se apretó empujar
+let yaPartio = false;     // la cuenta larga se muestra una sola vez
+
 // Para la consola: qué trazado se corre, el fantasma cargado y la grabación.
 Object.defineProperties(window.CS, {
+  estado:    { get: () => state },
   trazado:   { get: () => trazado },
   fantasma:  { get: () => fantasma },
   grabadora: { get: () => grabadora },
@@ -157,6 +179,12 @@ window.addEventListener('keydown', e => {
   if (k === 'r') restart();
   if (k === 'm') { sfx.setMuted(sfx.enabled); toast(sfx.enabled ? 'Sonido' : 'Silencio', 'good'); }
   if (k === 'p' || k === 'escape') togglePause();
+  if (k === 'n') ponerMusica(musica.alternar());
+  // Desde el menú o los resultados, Enter baja: no hay que ir a buscar el mouse.
+  if (k === 'enter' && !e.repeat && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SUMMARY') {
+    if (state === 'menu') start(NORMAL);
+    else if (state === 'finished') start();
+  }
 });
 
 window.addEventListener('keyup', e => held.delete(normKey(e)));
@@ -265,6 +293,7 @@ function readInput() {
     jump:  held.has(' '),
     drift: held.has('shift'),
     grind: held.has('shift'),
+    flow:  held.has('f'),
     spin:  (held.has('e') ? 1 : 0) - (held.has('q') ? 1 : 0),
     tricks,
   };
@@ -280,6 +309,7 @@ function readInput() {
  */
 function start(modo = trazado) {
   sfx.init();
+  musica.init();
   sfx.resume();
   trazado = modo;
   // El reto cambia rampas, turbos y obstáculos; la bajada normal recupera los
@@ -302,11 +332,53 @@ function start(modo = trazado) {
   ui.hud.classList.remove('hidden');
   // El orden importa: aplicarTactil() consulta `state`, así que va DESPUÉS de
   // marcar la partida como en curso.
-  state = 'playing';
+  state = 'cuenta';
+  cuenta = cuentaTotal = yaPartio ? CUENTA_CORTA : CUENTA_LARGA;
+  yaPartio = true;
+  cuentaTexto = '';
+  empujoEn = -1;
+  justPressed.clear();
+  el('startBtn').blur();
+  updateHud(true);
   aplicarTactil();
   lastTime = performance.now();
   accumulator = 0;
   if (esReto(trazado)) toast(`Reto del día ${fechaCorta(trazado)}`, 'big');
+}
+
+// Un cuadro de la cuenta regresiva; al llegar a cero, parte la carrera.
+function avanzarCuenta(dt) {
+  if (justPressed.has('ArrowUp') || justPressed.has('w')) empujoEn = cuenta;
+  cuenta -= dt;
+  if (cuenta > 0) {
+    const txt = cuentaTotal === CUENTA_LARGA ? String(Math.ceil(cuenta)) : '¿Listo?';
+    if (txt !== cuentaTexto) { mostrarCuenta(txt); sfx.cuenta(false); }
+    return;
+  }
+  state = 'playing';
+  mostrarCuenta('¡BAJA!', true);
+  sfx.cuenta(true);
+  if (empujoEn >= 0 && empujoEn <= PERFECTA_ANTES) {
+    player.speed = PERFECTA_VEL;
+    player.sumarFlow(20);
+    view.golpe = 1;
+    toast('¡Partida perfecta!', 'big');
+  }
+}
+
+function mostrarCuenta(txt, fuera = false) {
+  cuentaTexto = txt;
+  ui.cuenta.textContent = txt;
+  ui.cuenta.className = '';
+  void ui.cuenta.offsetWidth;               // reinicia la animación
+  ui.cuenta.className = fuera ? 'fuera' : 'late';
+}
+
+function ponerMusica(on) {
+  musica.activa = on;
+  opciones = { ...opciones, musica: on };
+  guardarOpciones(opciones);
+  if (ui.verMusica) ui.verMusica.checked = on;
 }
 
 function restart() {
@@ -317,6 +389,7 @@ function restart() {
 // Vuelve al menú con los corredores en la largada, de fondo.
 function volverAlMenu() {
   state = 'menu';
+  ui.cuenta.className = 'hidden';
   for (const c of corredores) c.player.reset();
   fantasma = null;
   repartirRivales();
@@ -346,6 +419,9 @@ ui.forzar?.addEventListener('change', e => {
   try { localStorage.setItem('cs.tactil', tactil ? '1' : '0'); } catch { /* sin persistencia */ }
   aplicarTactil();
 });
+
+ui.verMusica?.addEventListener('change', e => ponerMusica(e.target.checked));
+musica.activa = opciones.musica;
 
 ui.verFantasma?.addEventListener('change', e => {
   opciones = { ...opciones, fantasma: e.target.checked };
@@ -383,6 +459,8 @@ function repartirRivales() {
     b.nombre = ch.nombre;
     b.charId = ch.id;
     b.carril = i === 0 ? -0.45 : 0.45;
+    // Largan uno al lado del otro: los tres en x = 0 salían encimados.
+    b.player.playerX = b.carril;
     b.player.setStats(ch.stats);
     corredores[i + 1].nombre = ch.nombre;
   });
@@ -480,6 +558,7 @@ function pintarProgreso() {
     ? `Reto de hoy: ${iconoMedalla(lr.nivel)} ${fmtTime(r.tiempo)}${r.puesto ? ` · ${r.puesto}º` : ''} · ¿lo mejoras?`
     : 'Reto del día: rampas, turbos y obstáculos nuevos cada día, con récord y fantasma propios.';
   if (ui.verFantasma) ui.verFantasma.checked = opciones.fantasma;
+  if (ui.verMusica) ui.verMusica.checked = opciones.musica;
 }
 
 pintarSelector();
@@ -518,7 +597,10 @@ function handleEvents() {
         if (ev.limpio) camaraLenta();
         break;
       case 'trick':     sfx.pop(); toast(ev.name, 'good'); break;
-      case 'boost':     sfx.boost(); toast('TURBO', 'big'); break;
+      case 'boost':     sfx.boost(); view.golpe = 0.6; toast('TURBO', 'big'); break;
+      case 'rozada':    sfx.roce(); toast('¡Raspando!  +75', 'neon'); break;
+      case 'flowListo': sfx.pop(); toast(tactil ? 'FLOW listo' : 'FLOW listo — F', 'neon'); break;
+      case 'flowInicio': sfx.flow(); view.golpe = 1; toast('¡FLOW!', 'neon grande'); break;
       case 'bump':      sfx.bump(); toast('¡Bache!', 'bad'); break;
       case 'grindStart':sfx.pop(); toast(`${ev.name} — ${ev.rail}`, 'good'); break;
       case 'bail':      sfx.bail(); view.polvo(0.8); toast(ev.reason, 'bad'); break;
@@ -838,7 +920,12 @@ function drawMinimap() {
 /* HUD                                                                 */
 /* ------------------------------------------------------------------ */
 
-function updateHud() {
+// El mapa, el perfil y la tabla no cambian a ojo entre dos cuadros: se pintan
+// diez veces por segundo. Rehacer el HTML de la tabla en cada cuadro obligaba al
+// navegador a recalcular el diseño sesenta veces por segundo.
+let hudLento = 0;
+let flowMostrado = -1;
+function updateHud(todo = false) {
   ui.kmh.textContent = Math.round(player.kmh);
   ui.speedBar.style.width = `${player.speedRatio * 100}%`;
   ui.score.textContent = player.score.toLocaleString('es-CL');
@@ -866,6 +953,15 @@ function updateHud() {
     ui.chargeBar.classList.add('hidden');
   }
 
+  const f = Math.round(player.flow);
+  if (f !== flowMostrado) { flowMostrado = f; ui.flowFill.style.transform = `scaleX(${f / 100})`; }
+  ui.flowBox.classList.toggle('listo', !player.flowActivo && player.flow >= FLOW_MIN);
+  ui.flowBox.classList.toggle('activo', player.flowActivo);
+  ui.rebufo.classList.toggle('on', player.rebufo > 0.35);
+
+  const ahora = performance.now();
+  if (!todo && ahora - hudLento < 100) return;
+  hudLento = ahora;
   drawTabla();
   drawProfile();
   drawMinimap();
@@ -912,6 +1008,23 @@ function drawTabla() {
      </li>`).join('');
 }
 
+/*
+ * Relaciones entre corredores, en cada paso de física: tu rebufo, y si cada
+ * rival va lo bastante atrás como para gastar su Flow.
+ */
+function relaciones(dt) {
+  let estela = 0;
+  for (const b of bots) {
+    const dz = b.player.position - player.position;
+    if (dz > REBUFO_CERCA && dz < REBUFO_LARGO &&
+        Math.abs(b.player.playerX - player.playerX) < REBUFO_ANCHO) estela = 1;
+    b.apurado = dz < -12;
+  }
+  if (player.airborne || player.bailing) estela = 0;
+  player.rebufo += (estela - player.rebufo) * Math.min(1, dt * 4);
+  if (player.rebufo > 0.35) player.sumarFlow(8 * dt);
+}
+
 /* ------------------------------------------------------------------ */
 /* Bucle                                                               */
 /* ------------------------------------------------------------------ */
@@ -931,6 +1044,7 @@ function estadoDe(p, shake) {
     bailing: p.bailing,
     airborne: p.airborne,
     pushing: p.pushing,
+    flow: p.flowActivo,
     speedRatio: p.speedRatio,
     shake,
     gameTime: p.time,
@@ -943,7 +1057,8 @@ function frame(now) {
   const seg = player.segmentAt(player.position);
   // Se descarta cualquier salto mayor a 0,25 s (pestaña en segundo plano):
   // arrastrar ese tiempo haría atravesar media pista en un frame.
-  let elapsed = Math.min(0.25, (now - lastTime) / 1000);
+  let elapsed = Math.max(0, Math.min(0.25, (now - lastTime) / 1000));
+  if (state === 'playing') view.vigilar(elapsed);
 
   // Escala de tiempo de la cámara lenta: baja y vuelve a 1 con forma de
   // campana, así no se nota el corte.
@@ -963,6 +1078,7 @@ function frame(now) {
 
     const input = readInput();
     while (accumulator >= FIXED_DT && steps < MAX_STEPS) {
+      relaciones(FIXED_DT);
       player.update(FIXED_DT, input);
       grabadora.tomar(player);
       // Los rivales corren en el mismo subpaso y con la misma física.
@@ -979,7 +1095,9 @@ function frame(now) {
                     player.grinding, player.drifting);
   } else {
     lastTime = now;
-    elapsed = 1 / 60;   // los menús siguen animando la escena de fondo
+    if (state === 'cuenta') avanzarCuenta(elapsed);
+    // Los menús siguen animando la escena de fondo; en pausa se congela.
+    if (state === 'paused') elapsed = 0;
     sfx.updateLoops(0, false, false, false);
   }
 
@@ -989,7 +1107,12 @@ function frame(now) {
   const estados = corredores.map((c, i) => estadoDe(c.player, i === 0 ? shake : 0));
   // El fantasma corre en el tiempo de carrera del jugador; en el menú no sale.
   if (fantasma && state !== 'menu') estados.push(fantasma.estadoEn(player.time));
-  view.render(estados, elapsed * escala);
+  const toma = state === 'menu' ? { menu: true }
+    : state === 'cuenta' ? { salida: 1 - cuenta / cuentaTotal } : {};
+  view.render(estados, elapsed * escala, toma);
+
+  const fiesta = player.flowActivo ? 1 : player.combo.active && player.combo.multiplier >= 2 ? 0.6 : 0;
+  musica.update(state === 'playing' || state === 'cuenta', player.speedRatio, fiesta);
 
   // Las pulsaciones nuevas se consumen una sola vez, al final del frame, sin
   // importar el estado: si no, se acumularían en los menús y al reanudar se
