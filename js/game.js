@@ -499,14 +499,8 @@ function pintarSelector() {
     b.setAttribute('aria-pressed', String(c.id === personaje));
     const logro = logroDe(med, NORMAL, c.id);
     const mejor = rec.normal.chars[c.id]?.tiempo;
-    const hex = v => '#' + v.toString(16).padStart(6, '0');
     b.innerHTML =
-      `<span class="avatar">
-         <i class="cabeza" style="background:${hex(c.mascara ? c.torso : c.piel)}"></i>
-         <i class="cuerpo" style="background:${hex(c.torso)}"></i>
-         <i class="patas"  style="background:${hex(c.piernas)}"></i>
-         <i class="tabla"  style="background:${hex(c.lija)}"></i>
-       </span>
+      `<span class="avatar" style="background-position:${ROSTER.indexOf(c) / (ROSTER.length - 1) * 100}% 0"></span>
        <span class="char-info">
          <span class="char-nom">${c.nombre}</span>
          <span class="char-desc">${c.desc}</span>

@@ -256,11 +256,13 @@ vendor/
   three.module.js     Three.js r160 (MIT), incluido para funcionar sin conexión
 tools/
   build-route.py      Regenera route-data.js desde OSM + SRTM
+  personajes.html     Vitrina para revisar modelos y poses
+  retratos.html       Genera img/retratos.png, las caras del menú
 js/
   route-data.js       GENERADO: eje, costa, playas y plaza en lat/lon
   track.js            Datos → segmentos, curva 3D muestreable y decorado
   render3d.js         Escena WebGL: terreno, mar, pueblo, hitos y cámara
-  characters.js       Los tres personajes, con esqueleto y animación
+  characters.js       Los seis personajes: modelado, esqueleto y animación
   textures.js         Texturas procedurales (sin archivos de imagen)
   bots.js             IA de los rivales y tabla de posiciones
   player.js           Física del skater y resolución de maniobras

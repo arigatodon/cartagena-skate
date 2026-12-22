@@ -223,13 +223,11 @@ h2 { font-size: 1.5rem; margin-bottom: 14px; }
   border-color: var(--pacifico);
   background: rgba(47, 185, 160, 0.16);
 }
-/* Monigote hecho con divs: la silueta usa la paleta real del personaje. */
-.avatar { width: 30px; flex: 0 0 30px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.avatar i { display: block; border-radius: 2px; }
-.avatar .cabeza { width: 13px; height: 13px; border-radius: 50%; }
-.avatar .cuerpo { width: 20px; height: 16px; border-radius: 3px; }
-.avatar .patas  { width: 16px; height: 11px; }
-.avatar .tabla  { width: 30px; height: 4px; border-radius: 2px; margin-top: 2px; }
+/* Retratos en tira, uno por personaje. Se regeneran con tools/retratos.html. */
+.avatar {
+  width: 46px; height: 46px; flex: 0 0 46px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07) url(../img/retratos.png) 0 0 / 600% 100% no-repeat;
+}
 /* Los hijos son <span>: sin display:block se apilan encima unos de otros. */
 .char-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .char-nom { display: block; font-weight: 700; font-size: 0.88rem; }

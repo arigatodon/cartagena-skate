@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head><meta charset="utf-8"><title>Cartagena Skate — vitrina de personajes</title>
+<style>html,body{margin:0;background:#8b8f98;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<!--
+  Herramienta de desarrollo: los seis personajes en fila con luz neutra.
+    tools/personajes.html?giro=1.2          gira a los personajes (radianes)
+    tools/personajes.html?pose=aire         base | agachado | aire | empuje | caida
+    tools/personajes.html?solo=colo&zoom=5  uno solo, de cerca (alto=1.4 sube la mira)
+-->
+<script type="module">
+import * as THREE from '../vendor/three.module.js';
+import { ROSTER, buildCharacter, poseCharacter } from '../js/characters.js';
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight);
+r.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.append(r.domElement);
+const e = new THREE.Scene(); e.background = new THREE.Color(0x8b8f98);
+e.add(new THREE.HemisphereLight(0xdfe8ff, 0x7a6a5a, 1.6));
+const sol = new THREE.DirectionalLight(0xfff0dc, 2.6); sol.position.set(-3, 5, 5); e.add(sol);
+const piso = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x70747c }));
+piso.rotation.x = -Math.PI / 2; e.add(piso);
+const lista = ROSTER.filter(c => !q.has('solo') || c.id === q.get('solo'));
+const pose = q.get('pose') || 'base';
+const st = { lean: num('lean', 0), crouch: pose === 'agachado' ? 1 : 0, airborne: pose === 'aire', grinding: false,
+  pushing: pose === 'empuje', bailing: pose === 'caida', speedRatio: num('vel', 0.3) };
+lista.forEach((c, i) => {
+  const g = buildCharacter(c), n = new THREE.Group();
+  n.add(g.root); n.position.x = (i - (lista.length - 1) / 2) * 1.25; n.rotation.y = num('giro', 0); e.add(n);
+  for (let j = 0; j < 90; j++) poseCharacter(g, st, 1 / 60, num('t', 0.3));
+});
+const z = num('zoom', 1), y = num('alto', 0.75);
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 60);
+cam.position.set(0, y + 0.5 / z, Math.max(8 / Math.min(1.6, cam.aspect), 4.4) * 1.6 / z); cam.lookAt(0, y, 0);
+r.render(e, cam);
+document.title = `listo — ${r.info.render.triangles} triángulos, ${r.info.render.calls} mallas`;
+</script></body></html>

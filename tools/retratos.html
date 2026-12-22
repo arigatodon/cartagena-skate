@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head><meta charset="utf-8"><title>Cartagena Skate — retratos del menú</title>
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<!--
+  Genera img/retratos.png: un busto por personaje, en el orden de ROSTER.
+  Hay que rehacerlo si cambia el modelo o la paleta (con el servidor local arriba):
+
+    google-chrome --headless=new --window-size=960,160 \
+      --default-background-color=00000000 --virtual-time-budget=8000 \
+      --screenshot=img/retratos.png http://localhost:8000/tools/retratos.html
+-->
+<script type="module">
+import * as THREE from '../vendor/three.module.js';
+import { ROSTER, buildCharacter, poseCharacter } from '../js/characters.js';
+const L = 160;
+const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+r.setPixelRatio(1); r.setSize(L * ROSTER.length, L);
+r.toneMapping = THREE.ACESFilmicToneMapping; r.setScissorTest(true);
+document.body.append(r.domElement);
+const quieto = { lean: 0, crouch: 0, airborne: false, grinding: false, pushing: false, bailing: false, speedRatio: 0 };
+const p = new THREE.Vector3();
+ROSTER.forEach((c, i) => {
+  const e = new THREE.Scene(), g = buildCharacter(c);
+  e.add(new THREE.HemisphereLight(0xffe6d8, 0x6a5a78, 2));
+  const sol = new THREE.DirectionalLight(0xfff0dc, 3); sol.position.set(-2, 3, 4); e.add(sol, g.root);
+  for (let j = 0; j < 60; j++) poseCharacter(g, quieto, 1 / 60, 0);
+  g.root.rotation.y = 0.35; g.root.updateMatrixWorld(true);
+  g.cabeza.getWorldPosition(p);
+  const h = g.cabeza.children[0].geometry; h.computeBoundingBox();
+  const alto = h.boundingBox.max.y, y = p.y + alto * 0.30;
+  const cam = new THREE.PerspectiveCamera(20, 1, 0.05, 20);
+  cam.position.set(p.x, y + 0.05, p.z + alto * 5.6); cam.lookAt(p.x, y, p.z);
+  r.setViewport(i * L, 0, L, L); r.setScissor(i * L, 0, L, L); r.render(e, cam);
+});
+document.title = 'listo';
+</script></body></html>
